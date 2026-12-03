@@ -2,11 +2,6 @@ name: Python Tests
 
 on:
   push:
-    # Exclude beta and main: those branches re-trigger this workflow via
-    # workflow_call from beta-release.yml / release.yml. Without the exclusion,
-    # a push to beta that touches Server/** fires this workflow twice for the
-    # same SHA, and GitHub auto-cancels the duplicate.
-    branches-ignore: [beta, main]
     paths:
       - Server/**
       - tools/**
@@ -17,7 +12,7 @@ on:
       - .claude/skills/**
       - .github/workflows/**
   pull_request:
-    branches: [main, beta]
+    branches: [main]
     paths:
       - Server/**
       - tools/**
@@ -39,6 +34,9 @@ on:
 jobs:
   test:
     name: Run Python Tests (${{ matrix.python-version }})
+    # Public repository on self-hosted runners: a fork's pull request never runs here.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    timeout-minutes: 30
     runs-on:
       - self-hosted
       - Linux
@@ -54,6 +52,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
@@ -75,33 +74,9 @@ jobs:
       - name: Run tests with coverage
         run: |
           cd Server
-          uv run pytest tests/ -v --tb=short --cov --cov-report=xml --cov-report=html --cov-report=term
+          uv run pytest tests/ -v --tb=short --cov --cov-report=term
 
       - name: Run local harness unit tests (hermetic, no Unity)
         run: |
           cd Server
           uv run python -m pytest "$GITHUB_WORKSPACE/tools/tests/" -v --tb=short
-
-      - name: Upload coverage reports
-        uses: codecov/codecov-action@v4
-        if: always() && matrix.python-version == '3.10'
-        # fail_ci_if_error: false does not cover a failed download: v4 crashes on the https
-        # error before it reads that input. This job gates both release pipelines, and a
-        # Codecov outage must not stop a release.
-        continue-on-error: true
-        with:
-          files: ./Server/coverage.xml
-          flags: python
-          name: python-coverage
-          fail_ci_if_error: false
-
-      - name: Upload test results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: pytest-results-${{ matrix.python-version }}
-          path: |
-            Server/.pytest_cache/
-            Server/tests/
-            Server/coverage.xml
-            Server/htmlcov/

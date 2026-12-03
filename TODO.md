@@ -24,5 +24,4 @@ Public-safe: no internal or other project names anywhere in this file (see AGENT
 
 ## Housekeeping
 
-- [ ] CI/CD: self-hosted runners only, lightweight workflow set (done in `.github/workflows`, AGENTS.md).
 - [ ] Follow upstream `beta` improvements and merge them into `main`; default branch is `main` (stable releases).
