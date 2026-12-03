@@ -53,7 +53,11 @@ concurrency:
 jobs:
   matrix:
     name: Compute Unity version matrix
-    runs-on: ubuntu-latest
+    runs-on:
+      - self-hosted
+      - Linux
+      - ARM64
+      - Unity
     permissions:
       contents: read
     outputs:
@@ -98,7 +102,11 @@ jobs:
     # what a reviewer actually reads. Branch protection still treats a skipped required
     # check as satisfied, so this does not block merges.
     name: Detect Unity license secrets
-    runs-on: ubuntu-latest
+    runs-on:
+      - self-hosted
+      - Linux
+      - ARM64
+      - Unity
     permissions:
       contents: read
     outputs:
@@ -140,7 +148,11 @@ jobs:
     name: Test in ${{ matrix.testMode }} on Unity ${{ matrix.unityVersion }}
     needs: [matrix, license]
     if: needs.license.outputs.unity_ok == 'true'
-    runs-on: ubuntu-latest
+    runs-on:
+      - self-hosted
+      - Linux
+      - ARM64
+      - Unity
     permissions:
       contents: read
     strategy:

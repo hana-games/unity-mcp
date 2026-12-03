@@ -39,7 +39,10 @@ on:
 jobs:
   test:
     name: Run Python Tests (${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    runs-on:
+      - self-hosted
+      - Linux
+      - ARM64
     strategy:
       fail-fast: false
       matrix:
