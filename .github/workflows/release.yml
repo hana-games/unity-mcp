@@ -1,9 +1,10 @@
 name: Release
 
-# A stable release of this fork, cut from main by hand. The version is the one committed in
-# MCPForUnity/package.json (bump it in a normal commit first); the run refuses a tag that already exists,
-# gates on the Python tests, then creates the tag v<version> and its GitHub release. Downstream Unity
-# projects pin the package by that tag:
+# A stable release of this fork, cut from main when the committed version moves. The version is the one in
+# MCPForUnity/package.json (bumped in a normal commit, with Server/pyproject.toml); a push to main that touches
+# it, or a manual run, releases it once: an already-tagged version ends the run without doing anything. The
+# Python tests gate the release, then the run creates the tag v<version> and its GitHub release. Downstream
+# Unity projects pin the package by that tag:
 #   https://github.com/hana-games/unity-mcp.git?path=/MCPForUnity#v<version>
 
 concurrency:
@@ -11,27 +12,29 @@ concurrency:
   cancel-in-progress: false
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - MCPForUnity/package.json
+      - Server/pyproject.toml
+      - .github/workflows/release.yml
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
 jobs:
-  python_tests:
-    name: Python tests gate
-    uses: ./.github/workflows/python-tests.yml
-
-  release:
-    name: Tag and publish the release
+  version:
+    name: Read the committed version
     if: github.ref == 'refs/heads/main'
-    needs: python_tests
     runs-on:
       - self-hosted
       - Linux
       - ARM64
-    timeout-minutes: 10
-    permissions:
-      contents: write
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,21 +52,41 @@ jobs:
             echo "::error::MCPForUnity/package.json says $version but Server/pyproject.toml says $server" >&2
             exit 1
           fi
-          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
-            echo "::error::v$version is already tagged: bump the version in a commit first" >&2
-            exit 1
-          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version is already released: nothing to do"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
 
+  python_tests:
+    name: Python tests gate
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    uses: ./.github/workflows/python-tests.yml
+
+  release:
+    name: Tag and publish the release
+    needs: [version, python_tests]
+    runs-on:
+      - self-hosted
+      - Linux
+      - ARM64
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
       - name: Tag and create the GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
           # The REST call creates the tag at this commit together with the release (no gh or jq on the runner).
-          curl -fsS -X POST \
+          curl -fsS -o /dev/null -X POST \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases" \
             -d "{\"tag_name\":\"v$VERSION\",\"target_commitish\":\"$GITHUB_SHA\",\"name\":\"v$VERSION\",\"generate_release_notes\":true}"
+          echo "released v$VERSION"
