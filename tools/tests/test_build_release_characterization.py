@@ -1043,7 +1043,8 @@ class TestStressTestSetupPatterns:
 
         Pattern: Atomic frame write with buffering flush
         """
-        mock_writer = AsyncMock()
+        # StreamWriter.write is synchronous; only drain() is awaited.
+        mock_writer = MagicMock()
         mock_writer.drain = AsyncMock()
 
         payload = b"hello world test"

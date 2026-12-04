@@ -14,4 +14,16 @@
   `MCPForUnity/package.json` as tag `v<version>`). The Unity-editor workflows (compile check, unity tests, e2e
   bridge) need x64 Unity images, so those suites run locally; upstream's docs, stats and beta workflows are
   removed here and disabled in the repository settings, so `beta`'s copies never run either.
+- **Keep receiving upstream.** This fork evolves alongside CoplayDev/unity-mcp, it does not replace it: our
+  changes are additions (custom-tool images, the fork's own server source, the self-hosted CI) on top of
+  upstream's work, never a divergence. Sync regularly and before every release:
+  `git fetch upstream`, fast-forward `beta` to `upstream/beta`, merge `beta` into `main` (`--no-ff`), resolve
+  conflicts keeping both sides' intent - our self-hosted workflows and our version line win, upstream's code
+  changes are taken - then run the Python suites (`cd Server && uv run pytest tests/` and `tools/tests/`) and
+  the downstream Unity checks before tagging. Keep our changes small and generic so they stay mergeable (and
+  could go upstream); a hosted workflow upstream adds is deleted in the merge, never run, and so are upstream's tests of
+  workflow features this fork does not run (coverage upload, release-notes sync).
+- **Versions stay ahead of upstream's line**: a release here is `v<upstream major.minor + ours>` (10.4.0 follows
+  upstream 10.3.x), set in `MCPForUnity/package.json`, `manifest.json`, `Server/pyproject.toml` and `uv.lock`
+  together.
 - **TODO.md** lists what this fork specifically supports for our use; keep it public-safe per the first rule.
