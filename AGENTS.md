@@ -10,8 +10,9 @@
   `ARM64`, plus `Unity` for jobs that launch the editor) — never `ubuntu-latest` or any other GitHub-hosted
   runner. Edit the workflows *before* pushing: a push must never trigger a hosted runner. A job that a pull
   request can trigger skips fork pull requests (the repository is public; the runners are ours). Two workflows
-  remain: `python-tests.yml` and `release.yml` (manual, from `main`: it releases the version committed in
-  `MCPForUnity/package.json` as tag `v<version>`). The Unity-editor workflows (compile check, unity tests, e2e
+  remain: `python-tests.yml` and `release.yml` (on a push to `main` that moves the version, or by hand: it releases
+  the version committed in `MCPForUnity/package.json` as tag `v<version>`, once - a version already tagged ends
+  the run without doing anything, so bumping the version is how a release is cut). The Unity-editor workflows (compile check, unity tests, e2e
   bridge) need x64 Unity images, so those suites run locally; upstream's docs, stats and beta workflows are
   removed here and disabled in the repository settings, so `beta`'s copies never run either.
 - **Keep receiving upstream.** This fork evolves alongside CoplayDev/unity-mcp, it does not replace it: our
