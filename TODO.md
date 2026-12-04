@@ -17,6 +17,10 @@ Public-safe: no internal or other project names anywhere in this file (see AGENT
 
 ## Capture and console
 
+- [x] Custom tools return images: a result whose data carries `imageBase64` (and optionally `imageMimeType`,
+  e.g. `image/jpeg`) reaches the agent as an image block, like the built-in screenshot tools.
+- [x] The package runs this fork's own server: a stable release launches `uvx --from
+  git+https://github.com/hana-games/unity-mcp@v<version>#subdirectory=Server` (the PyPI name is upstream's).
 - [ ] Screenshot/capture tool wired to the project's own framed-shot flow (virtual camera), with progress
   feedback per shot.
 - [ ] Console reader: Unity console errors/warnings as structured events (type, message, stacktrace

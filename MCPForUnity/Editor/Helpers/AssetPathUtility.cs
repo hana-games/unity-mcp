@@ -226,7 +226,6 @@ namespace MCPForUnity.Editor.Helpers
                 return resolved;
             }
 
-            // Default to PyPI package (avoids Windows long path issues with git clone)
             string version = GetPackageVersion();
             if (version == "unknown")
             {
@@ -241,8 +240,13 @@ namespace MCPForUnity.Editor.Helpers
                 return "mcpforunityserver>=0.0.0a0";
             }
 
-            return $"mcpforunityserver=={version}";
+            // This fork's server is not on PyPI (that name is upstream's): a stable release runs the server
+            // from this repository at the same release tag, so the package and its server always match.
+            return $"{ForkServerRepository}@v{version}#subdirectory=Server";
         }
+
+        /// <summary>This fork's repository, as a uvx --from source (its server lives in Server/).</summary>
+        public const string ForkServerRepository = "git+https://github.com/hana-games/unity-mcp";
 
         /// <summary>
         /// Validates and auto-corrects a local server source path to ensure it points to the

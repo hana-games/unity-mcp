@@ -127,3 +127,25 @@ async def test_custom_tools_resource_threads_user_id_from_context(monkeypatch):
             await get_custom_tools(ctx)
 
     service.list_registered_tools.assert_awaited_once_with("project-hash", user_id="user-1")
+
+
+def test_custom_tool_image_reaches_the_agent_as_an_image_block():
+    """A custom tool's screenshot is only useful if the agent sees it: imageBase64 becomes an image block of the
+    declared type, and leaves the text part."""
+    from services.custom_tool_service import with_images
+
+    response = MCPResponse(success=True, message="captured",
+                           data={"width": 4, "imageBase64": "AAAA", "imageMimeType": "image/jpeg"})
+    result = with_images(response)
+    text, image = result.content
+    assert image.type == "image" and image.data == "AAAA" and image.mimeType == "image/jpeg"
+    assert "AAAA" not in text.text and '"width": 4' in text.text
+
+
+def test_custom_tool_without_image_is_returned_unchanged():
+    from services.custom_tool_service import with_images
+
+    response = MCPResponse(success=True, data={"actions": []})
+    assert with_images(response) is response
+    failed = MCPResponse(success=False, data={"imageBase64": "AAAA"})
+    assert with_images(failed) is failed

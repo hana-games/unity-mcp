@@ -406,7 +406,7 @@ def extract_screenshot_images(response: dict[str, Any]) -> "ToolResult | None":
     """If a Unity response contains inline base64 images, return a ToolResult
     with TextContent + ImageContent blocks. Returns None for normal text-only responses.
 
-    Shared screenshot handling (used by manage_camera).
+    Shared screenshot handling (used by manage_camera and by custom tools).
     """
     from fastmcp.server.server import ToolResult
     from mcp.types import TextContent, ImageContent
@@ -446,12 +446,14 @@ def extract_screenshot_images(response: dict[str, Any]) -> "ToolResult | None":
     image_b64 = data.get("imageBase64")
     if not image_b64:
         return None
-    text_data = {k: v for k, v in data.items() if k != "imageBase64"}
+    # A tool that encodes JPEG (smaller, for quick looks) names its type; PNG is the default.
+    mime_type = data.get("imageMimeType") or "image/png"
+    text_data = {k: v for k, v in data.items() if k not in ("imageBase64", "imageMimeType")}
     text_result = {"success": True, "message": response.get("message", ""), "data": text_data}
     return ToolResult(
         content=[
             TextContent(type="text", text=json.dumps(text_result)),
-            ImageContent(type="image", data=image_b64, mimeType="image/png"),
+            ImageContent(type="image", data=image_b64, mimeType=mime_type),
         ],
     )
 

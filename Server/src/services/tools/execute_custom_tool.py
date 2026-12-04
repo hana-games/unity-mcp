@@ -1,6 +1,7 @@
 from typing import Any
 
 from fastmcp import Context
+from fastmcp.server.server import ToolResult
 from mcp.types import ToolAnnotations
 from models.models import MCPResponse
 
@@ -8,6 +9,7 @@ from services.custom_tool_service import (
     CustomToolService,
     get_user_id_from_context,
     resolve_project_id_for_unity_instance,
+    with_images,
 )
 from services.registry import mcp_for_unity_tool
 from services.tools import get_unity_instance_from_context
@@ -23,7 +25,7 @@ from services.tools import get_unity_instance_from_context
         destructiveHint=True,
     ),
 )
-async def execute_custom_tool(ctx: Context, tool_name: str, parameters: dict[str, Any] | None = None) -> MCPResponse:
+async def execute_custom_tool(ctx: Context, tool_name: str, parameters: dict[str, Any] | None = None) -> MCPResponse | ToolResult:
     unity_instance = await get_unity_instance_from_context(ctx)
     if not unity_instance:
         return MCPResponse(
@@ -50,10 +52,10 @@ async def execute_custom_tool(ctx: Context, tool_name: str, parameters: dict[str
 
     service = CustomToolService.get_instance()
     user_id = await get_user_id_from_context(ctx)
-    return await service.execute_tool(
+    return with_images(await service.execute_tool(
         project_id,
         tool_name,
         unity_instance,
         parameters,
         user_id=user_id,
-    )
+    ))

@@ -6,6 +6,7 @@ from hashlib import sha256
 from typing import Optional
 
 from fastmcp import Context, FastMCP
+from fastmcp.server.server import ToolResult
 from pydantic import BaseModel, Field, ValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -380,7 +381,7 @@ class CustomToolService:
         self._global_tools[definition.name] = definition
 
     def _build_global_tool_handler(self, definition: ToolDefinitionModel):
-        async def _handler(ctx: Context, **kwargs) -> MCPResponse:
+        async def _handler(ctx: Context, **kwargs) -> MCPResponse | ToolResult:
             unity_instance = await get_unity_instance_from_context(ctx)
             if not unity_instance:
                 return MCPResponse(
@@ -398,13 +399,13 @@ class CustomToolService:
             params = {k: v for k, v in kwargs.items() if v is not None}
             user_id = await get_user_id_from_context(ctx)
             service = CustomToolService.get_instance()
-            return await service.execute_tool(
+            return with_images(await service.execute_tool(
                 project_id,
                 definition.name,
                 unity_instance,
                 params,
                 user_id=user_id,
-            )
+            ))
 
         _handler.__name__ = f"custom_tool_{definition.name}"
         _handler.__doc__ = definition.description or ""
@@ -553,3 +554,12 @@ def resolve_project_id_for_unity_instance(unity_instance: str | None) -> str | N
             f"Failed to resolve project id via plugin hub for {unity_instance}")
 
     return None
+
+
+def with_images(response: MCPResponse) -> MCPResponse | ToolResult:
+    """A custom tool's result as the agent should see it: a response whose data carries `imageBase64` (and
+    optionally `imageMimeType`) becomes text plus an image block, like the built-in screenshot tools; any
+    other response is returned unchanged."""
+    from services.tools.utils import extract_screenshot_images
+
+    return extract_screenshot_images(response.model_dump()) or response
