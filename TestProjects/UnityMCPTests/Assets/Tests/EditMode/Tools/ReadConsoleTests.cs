@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Reflection;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -76,6 +77,28 @@ namespace MCPForUnityTests.Editor.Tools
                 }
             }
             Assert.IsTrue(found, $"The unique log message '{uniqueMessage}' was not found in retrieved logs.");
+        }
+
+        [Test]
+        public void HandleCommand_Get_CountReturnsTheMostRecentEntriesOldestFirst()
+        {
+            string run = Guid.NewGuid().ToString("N");
+            for (int i = 0; i < 15; i++) Debug.Log($"recent-{run}-{i}");
+
+            var result = ToJObject(ReadConsole.HandleCommand(new JObject
+            {
+                ["action"] = "get",
+                ["types"] = new JArray { "log" },
+                ["format"] = "plain",
+                ["filterText"] = run,
+                ["count"] = 3,
+            }));
+
+            Assert.IsTrue(result.Value<bool>("success"), result.ToString());
+            CollectionAssert.AreEqual(
+                new[] { $"recent-{run}-12", $"recent-{run}-13", $"recent-{run}-14" },
+                ((JArray)result["data"]).Select(entry => entry.ToString()).ToArray(),
+                "a count asks for the newest entries, in the order they were logged");
         }
 
         [Test]

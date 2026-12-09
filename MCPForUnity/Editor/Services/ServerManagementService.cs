@@ -359,6 +359,12 @@ namespace MCPForUnity.Editor.Services
                         : (extraPathPrepend + Path.PathSeparator + currentPath);
                 }
 
+                // The server reads its telemetry switch from the environment only: carry the editor's choice.
+                if (!TelemetryHelper.IsEnabled)
+                {
+                    startInfo.EnvironmentVariables["DISABLE_TELEMETRY"] = "true";
+                }
+
                 _lastLaunchedProcess = System.Diagnostics.Process.Start(startInfo);
                 if (!string.IsNullOrEmpty(pidFilePath))
                 {

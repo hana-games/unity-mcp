@@ -31,7 +31,58 @@ def mock_unity(monkeypatch):
         "services.tools.manage_editor.send_with_unity_instance",
         fake_send,
     )
+    monkeypatch.setattr(
+        "services.tools.manage_editor.wait_for_play_mode",
+        AsyncMock(return_value=(True, 0.0)),
+    )
     return captured
+
+
+def _state(playing, changing=False, ready=True):
+    blocking = [] if ready else ["compiling"]
+    return {"success": True, "data": {"editor": {"play_mode": {"is_playing": playing, "is_changing": changing}},
+                                      "advice": {"ready_for_tools": ready, "blocking_reasons": blocking}}}
+
+
+def test_a_stale_status_alone_does_not_hold_the_wait(monkeypatch):
+    async def fake_state(ctx):
+        return {"success": True, "data": {"editor": {"play_mode": {"is_playing": True}},
+                                          "advice": {"ready_for_tools": False, "blocking_reasons": ["stale_status"]}}}
+
+    monkeypatch.setattr("services.tools.manage_editor.editor_state.get_editor_state", fake_state)
+    assert asyncio.run(manage_editor_mod.wait_for_play_mode(SimpleNamespace(), True, timeout_s=5))[0] is True
+
+
+def test_play_waits_until_the_editor_is_playing_and_ready(monkeypatch):
+    states = iter([RuntimeError("reloading"), _state(False), _state(True, changing=True), _state(True, ready=False),
+                   _state(True)])
+    calls = []
+
+    async def fake_state(ctx):
+        calls.append(1)
+        state = next(states)
+        if isinstance(state, Exception):
+            raise state
+        return state
+
+    monkeypatch.setattr("services.tools.manage_editor.editor_state.get_editor_state", fake_state)
+    monkeypatch.setattr("services.tools.manage_editor.asyncio.sleep", AsyncMock())
+    reached, _ = asyncio.run(manage_editor_mod.wait_for_play_mode(SimpleNamespace(), True, timeout_s=5))
+    assert reached is True
+    assert len(calls) == 5
+
+
+def test_play_that_never_settles_fails_and_says_where_to_look(monkeypatch):
+    monkeypatch.setattr("services.tools.manage_editor.get_unity_instance_from_context", AsyncMock(return_value="u"))
+
+    async def fake_send(send_fn, unity_instance, tool_name, params):
+        return {"success": True, "message": "Entered play mode."}
+
+    monkeypatch.setattr("services.tools.manage_editor.send_with_unity_instance", fake_send)
+    monkeypatch.setattr("services.tools.manage_editor.wait_for_play_mode", AsyncMock(return_value=(False, 60.0)))
+    result = asyncio.run(manage_editor(SimpleNamespace(), action="play"))
+    assert result["success"] is False
+    assert "read_console" in result["message"]
 
 
 # ── Undo/Redo ────────────────────────────────────────────────────────
