@@ -244,6 +244,45 @@ class TestLoggingDecoratorExceptionHandling:
         assert "Custom" in caplog_fixture.text
 
 
+class TestLoggingDecoratorSafety:
+    """Arguments and results never reach INFO logs; secrets are masked and values bounded at DEBUG."""
+
+    def test_calls_and_results_stay_out_of_info_logs(self, caplog):
+        caplog.set_level(logging.INFO)
+
+        @log_execution("generate", "Tool")
+        def generate(prompt):
+            return {"image": "data"}
+
+        generate("a cat")
+        assert "a cat" not in caplog.text
+        assert "data" not in caplog.text
+
+    def test_secret_named_values_are_masked_at_any_depth(self, caplog_fixture):
+        caplog_fixture.clear()
+
+        @log_execution("connect", "Tool")
+        def connect(**kwargs):
+            return {"session": {"access_token": "returned-secret"}}
+
+        connect(api_key="sk-live-123", options={"Authorization": "Bearer abc", "size": 2})
+        assert "sk-live-123" not in caplog_fixture.text
+        assert "Bearer abc" not in caplog_fixture.text
+        assert "returned-secret" not in caplog_fixture.text
+        assert "'size': 2" in caplog_fixture.text
+
+    def test_large_values_are_bounded(self, caplog_fixture):
+        caplog_fixture.clear()
+
+        @log_execution("write", "Tool")
+        def write(contents):
+            return None
+
+        write("x" * 50_000)
+        assert "x" * 50_000 not in caplog_fixture.text
+        assert "chars)" in caplog_fixture.text
+
+
 class TestLoggingDecoratorComplex:
     """Tests for complex decorator usage patterns."""
 

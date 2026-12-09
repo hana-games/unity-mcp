@@ -392,8 +392,12 @@ namespace MCPForUnity.Editor.Tools
                     );
                 object logEntryInstance = Activator.CreateInstance(logEntryType);
 
-                for (int i = 0; i < totalEntries; i++)
+                // A count without paging asks for the most recent entries: walk from the newest, stop at the
+                // count, and give them back oldest first. Paging keeps its cursor from the oldest entry.
+                bool newestFirst = !usePaging && count.HasValue;
+                for (int step = 0; step < totalEntries; step++)
                 {
+                    int i = newestFirst ? totalEntries - 1 - step : step;
                     // Get the entry data into our instance using reflection
                     _getEntryMethod.Invoke(null, new object[] { i, logEntryInstance });
 
@@ -496,6 +500,7 @@ namespace MCPForUnity.Editor.Tools
                         }
                     }
                 }
+                if (newestFirst) formattedEntries.Reverse();
             }
             catch (Exception e)
             {
