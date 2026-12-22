@@ -21,6 +21,7 @@ SESSION:
 - profiler_set_areas: Toggle ProfilerAreas on/off (areas dict)
 
 COUNTERS:
+- record_frames: Record a run of frames (frames, top, budget_ms) and read them back: average, p95 and worst time, allocations, UI Toolkit per phase (bindings, animation, style, layout, paint), the worst frame's markers. The game in Play mode, the editor otherwise
 - get_frame_timing: FrameTimingManager data (12 fields, synchronous)
 - get_counters: Generic counter read by category + optional counter names (async, 1-frame wait)
 - get_object_memory: Memory size of a specific object by path
@@ -50,6 +51,9 @@ FRAME DEBUGGER:
 | `search_path` | `str \| None` | — | Search directory for memory_list_snapshots. |
 | `snapshot_a` | `str \| None` | — | First snapshot path for memory_compare_snapshots. |
 | `snapshot_b` | `str \| None` | — | Second snapshot path for memory_compare_snapshots. |
+| `frames` | `int \| None` | — | How many frames record_frames reads (default 120, at most 300). |
+| `top` | `int \| None` | — | How many markers of the worst frame record_frames lists (default 15). |
+| `budget_ms` | `float \| None` | — | The time a frame may take for record_frames (default 16.67). |
 | `page_size` | `int \| None` | — | Page size for frame_debugger_get_events (default 50). |
 | `cursor` | `int \| None` | — | Cursor offset for frame_debugger_get_events. |
 

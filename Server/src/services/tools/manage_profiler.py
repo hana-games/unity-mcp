@@ -13,7 +13,7 @@ SESSION_ACTIONS = [
 ]
 
 COUNTER_ACTIONS = [
-    "get_frame_timing", "get_counters", "get_object_memory",
+    "record_frames", "get_frame_timing", "get_counters", "get_object_memory",
 ]
 
 MEMORY_SNAPSHOT_ACTIONS = [
@@ -42,6 +42,9 @@ ALL_ACTIONS = (
         "- profiler_status: Get enabled state, active areas, recording path\n"
         "- profiler_set_areas: Toggle ProfilerAreas on/off (areas dict)\n\n"
         "COUNTERS:\n"
+        "- record_frames: Record a run of frames (frames, top, budget_ms) and read them back: average, p95 and worst time, "
+        "allocations, UI Toolkit per phase (bindings, animation, style, layout, paint), the worst frame's markers. "
+        "The game in Play mode, the editor otherwise\n"
         "- get_frame_timing: FrameTimingManager data (12 fields, synchronous)\n"
         "- get_counters: Generic counter read by category + optional counter names (async, 1-frame wait)\n"
         "- get_object_memory: Memory size of a specific object by path\n\n"
@@ -73,6 +76,9 @@ async def manage_profiler(
     search_path: Annotated[Optional[str], "Search directory for memory_list_snapshots."] = None,
     snapshot_a: Annotated[Optional[str], "First snapshot path for memory_compare_snapshots."] = None,
     snapshot_b: Annotated[Optional[str], "Second snapshot path for memory_compare_snapshots."] = None,
+    frames: Annotated[Optional[int], "How many frames record_frames reads (default 120, at most 300)."] = None,
+    top: Annotated[Optional[int], "How many markers of the worst frame record_frames lists (default 15)."] = None,
+    budget_ms: Annotated[Optional[float], "The time a frame may take for record_frames (default 16.67)."] = None,
     page_size: Annotated[Optional[int], "Page size for frame_debugger_get_events (default 50)."] = None,
     cursor: Annotated[Optional[int], "Cursor offset for frame_debugger_get_events."] = None,
 ) -> dict[str, Any]:
@@ -94,6 +100,7 @@ async def manage_profiler(
         "areas": areas,
         "snapshot_path": snapshot_path, "search_path": search_path,
         "snapshot_a": snapshot_a, "snapshot_b": snapshot_b,
+        "frames": frames, "top": top, "budget_ms": budget_ms,
         "page_size": page_size, "cursor": cursor,
     }
     for key, val in param_map.items():

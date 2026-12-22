@@ -34,6 +34,8 @@ namespace MCPForUnity.Editor.Tools.Profiler
                         return SessionOps.SetAreas(@params);
 
                     // Counters
+                    case "record_frames":
+                        return await FrameRecordOps.RecordAsync(@params);
                     case "get_frame_timing":
                         return FrameTimingOps.GetFrameTiming(@params);
                     case "get_counters":
@@ -69,7 +71,7 @@ namespace MCPForUnity.Editor.Tools.Profiler
                         return new ErrorResponse(
                             $"Unknown action: '{action}'. Valid actions: "
                             + "profiler_start, profiler_stop, profiler_status, profiler_set_areas, "
-                            + "get_frame_timing, get_counters, get_object_memory, "
+                            + "record_frames, get_frame_timing, get_counters, get_object_memory, "
                             + "memory_take_snapshot, memory_list_snapshots, memory_compare_snapshots, "
                             + "frame_debugger_enable, frame_debugger_disable, frame_debugger_get_events, "
                             + "ping.");
