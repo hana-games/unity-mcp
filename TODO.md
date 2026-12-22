@@ -4,16 +4,8 @@ Public-safe: no internal or other project names anywhere in this file (see AGENT
 
 ## Profiling over MCP — easy to invoke, with feedback and check states
 
-- [ ] **Profiler core tools**: start/stop a recording, add custom markers; every call returns a status
-  payload (recording on/off, samples captured, where the capture is saved).
-- [ ] **`profiler_status` check tool**: reports whether a capture is running and whether a saved capture
-  exists and is readable — the "check state" for agents and humans.
-- [ ] **Memory profiler**: capture a snapshot (total/reserved memory, largest allocations), save it next to
-  the session, and a check tool that confirms the snapshot file exists and parses.
-- [ ] **UI Toolkit profiler**: frame timings per phase (layout, style, paint, event handling) for the
-  visible panels, long-frame flags; check tool reporting frames captured / worst frame.
-- [ ] **General Unity profiler window support**: CPU usage per frame, render thread, GC allocations; surfaced
-  as structured reads, not raw logs.
+- [x] `manage_profiler`: session, counters, memory snapshots taken, listed and compared, frame debugger.
+- [x] `record_frames`: a run of frames read back in one call - times, allocations, UI Toolkit per phase, the worst frame's markers.
 
 ## Capture and console
 
@@ -23,8 +15,7 @@ Public-safe: no internal or other project names anywhere in this file (see AGENT
   git+https://github.com/hana-games/unity-mcp@v<version>#subdirectory=Server` (the PyPI name is upstream's).
 - [ ] Screenshot/capture tool wired to the project's own framed-shot flow (virtual camera), with progress
   feedback per shot.
-- [ ] Console reader: Unity console errors/warnings as structured events (type, message, stacktrace
-  presence), with a count check tool.
+- [x] Console reader: `read_console` gives typed entries, the most recent first within a count, with their stack on demand.
 
 ## Housekeeping
 

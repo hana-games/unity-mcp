@@ -212,6 +212,8 @@ manage_gameobject(
     save_as_prefab=False,
     prefab_path="Assets/Prefabs/MyCube.prefab"
 )
+# save_as_prefab=True saves the asset AND keeps the new object in the scene, now connected
+# to that prefab. Delete it afterwards if you only wanted the asset.
 
 # Prefab instantiation — place a prefab instance in the scene
 manage_gameobject(
@@ -821,6 +823,8 @@ manage_build(action="scenes", scenes='["Assets/Scenes/Menu.unity", "Assets/Scene
 manage_build(action="build", target="windows64", output_path="Builds/Win/Game.exe", development="true")
 manage_build(action="status", job_id="<job_id>")
 ```
+
+`status` can report `Succeeded` with `errors` above 0: the result comes from the build report, while `errors` also counts error messages logged during the build (by editor scripts or packages). Read them before deciding the build is broken, and launch the player to be sure.
 
 Targets: `windows64`, `osx`, `linux64`, `android`, `ios`, `webgl`, `uwp`, `tvos`, `visionos`. Switching `platform` reimports assets. [Full parameters](https://coplaydev.github.io/unity-mcp/reference/tools/core/manage_build)
 
@@ -1516,7 +1520,7 @@ Unity Profiler session control, counter reads, memory snapshots, and Frame Debug
 **Action groups:**
 
 - **Session:** `profiler_start`, `profiler_stop`, `profiler_status`, `profiler_set_areas`
-- **Counters:** `get_frame_timing`, `get_counters`, `get_object_memory`
+- **Counters:** `record_frames`, `get_frame_timing`, `get_counters`, `get_object_memory`
 - **Memory Snapshot:** `memory_take_snapshot`, `memory_list_snapshots`, `memory_compare_snapshots` (requires `com.unity.memoryprofiler`)
 - **Frame Debugger:** `frame_debugger_enable`, `frame_debugger_disable`, `frame_debugger_get_events`
 - **Utility:** `ping`
@@ -1540,6 +1544,9 @@ manage_profiler(action="profiler_stop")
 
 # Read frame timing data (12 fields from FrameTimingManager)
 manage_profiler(action="get_frame_timing")
+
+# A screen that stutters: play it, then read 120 frames - the worst one, its markers, UI Toolkit per phase
+manage_profiler(action="record_frames", frames=120, budget_ms=16.6)
 
 # Read counters by category
 manage_profiler(action="get_counters", category="Render")
@@ -1717,6 +1724,8 @@ Group: `scripting_ext`.
 ### execute_code
 
 Runs a C# method body inside the editor, compiled in memory (no script file). `System`, `System.Collections.Generic`, `System.Linq`, `System.Reflection`, `UnityEngine` and `UnityEditor` are imported; `return` a value to get it back. Actions: `execute`, `get_history`, `replay` (`index`), `clear_history`. `safety_checks` (default on) blocks known dangerous calls but is not a sandbox. `compiler`: `auto` (Roslyn if installed, else CodeDom with C# 6), `roslyn`, `codedom`.
+
+Under CodeDom, write C# 6: no `out var`, tuples, `is T x` patterns, switch expressions, local functions or `using var` declarations. With both `System` and `UnityEngine` imported, a bare `Object` is ambiguous: write `UnityEngine.Object`.
 
 ```python
 execute_code(action="execute", code="return Selection.gameObjects.Select(g => g.name).ToArray();")

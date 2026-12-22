@@ -61,6 +61,22 @@ def set_areas(area):
 
 # --- Counters ---
 
+@profiler.command("record-frames")
+@click.option("--frames", type=int, default=None, help="How many frames to read (default 120, at most 300).")
+@click.option("--top", type=int, default=None, help="How many markers of the worst frame to list (default 15).")
+@click.option("--budget-ms", type=float, default=None, help="The time a frame may take (default 16.67).")
+@handle_unity_errors
+def record_frames(frames, top, budget_ms):
+    """Record a run of frames: times, allocations, UI Toolkit per phase, and the worst frame's markers."""
+    config = get_config()
+    params = {"action": "record_frames"}
+    for key, value in (("frames", frames), ("top", top), ("budget_ms", budget_ms)):
+        if value is not None:
+            params[key] = value
+    result = run_command("manage_profiler", params, config)
+    click.echo(format_output(result, config.format))
+
+
 @profiler.command("frame-timing")
 @handle_unity_errors
 def frame_timing():

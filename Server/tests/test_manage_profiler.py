@@ -48,7 +48,7 @@ def mock_unity(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_profiler_actions_count():
-    assert len(ALL_ACTIONS) == 14
+    assert len(ALL_ACTIONS) == 15
 
 
 def test_no_duplicate_actions():
@@ -61,7 +61,7 @@ def test_session_actions():
 
 
 def test_counter_actions():
-    expected = {"get_frame_timing", "get_counters", "get_object_memory"}
+    expected = {"record_frames", "get_frame_timing", "get_counters", "get_object_memory"}
     assert set(COUNTER_ACTIONS) == expected
 
 
@@ -113,7 +113,7 @@ def test_empty_action_returns_error(mock_unity):
 @pytest.mark.parametrize("action_name", [
     "ping",
     "profiler_start", "profiler_stop", "profiler_status", "profiler_set_areas",
-    "get_frame_timing", "get_counters", "get_object_memory",
+    "record_frames", "get_frame_timing", "get_counters", "get_object_memory",
     "memory_take_snapshot", "memory_list_snapshots", "memory_compare_snapshots",
     "frame_debugger_enable", "frame_debugger_disable", "frame_debugger_get_events",
 ])
@@ -247,6 +247,13 @@ def test_action_case_insensitive(mock_unity):
     )
     assert result["success"] is True
     assert mock_unity["params"]["action"] == "get_frame_timing"
+
+
+def test_record_frames_forwards_its_limits(mock_unity):
+    asyncio.run(
+        manage_profiler(SimpleNamespace(), action="record_frames", frames=60, top=5, budget_ms=8.3)
+    )
+    assert mock_unity["params"] == {"action": "record_frames", "frames": 60, "top": 5, "budget_ms": 8.3}
 
 
 def test_action_uppercase(mock_unity):
