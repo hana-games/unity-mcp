@@ -36,7 +36,7 @@ MCP tools call Unity via WebSocket (`send_with_unity_instance`). CLI commands ca
 
 ### Transport Modes
 
-- **Stdio**: Single-agent only. Separate Python process per client. Legacy TCP bridge to Unity. New connections stomp old ones.
+- **Stdio**: Separate Python process per client. Legacy TCP bridge to Unity; several clients may be connected at once, their commands run one after the other.
 - **HTTP**: Multi-agent ready. Single shared Python server. WebSocket hub at `/hub/plugin`. Session isolation via `client_id`.
 
 ## Code Philosophy

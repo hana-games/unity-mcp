@@ -117,7 +117,19 @@ class PortDiscovery:
                     return False
         except Exception as e:
             logger.debug(f"Connection failed for port {port}: {e}")
-            return False
+            return None if isinstance(e, TimeoutError) and PortDiscovery._is_held(port) else False
+
+    @staticmethod
+    def _is_held(port: int) -> bool:
+        """Whether a program holds the port. Windows takes seconds to refuse a free one, so a timeout alone tells nothing."""
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            try:
+                s.bind(("127.0.0.1", port))
+                return False
+            except OSError:
+                return True
 
     @staticmethod
     def _read_latest_status() -> dict | None:

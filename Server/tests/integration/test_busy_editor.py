@@ -122,6 +122,19 @@ def test_an_editor_that_left_its_port_is_not_listed(tmp_path, monkeypatch):
     assert PortDiscovery.discover_all_unity_instances() == []
 
 
+def test_an_editor_too_busy_to_take_a_connection_stays_listed(tmp_path, monkeypatch):
+    """Windows takes seconds to refuse a free port: only a port nobody holds means the editor is gone."""
+    monkeypatch.setenv("UNITY_MCP_STATUS_DIR", str(tmp_path))
+    monkeypatch.setattr("transport.legacy.port_discovery.socket.create_connection", lambda *a, **k: (_ for _ in ()).throw(TimeoutError()))
+    with socket.socket() as held:
+        held.bind(("127.0.0.1", 0))
+        held.listen()
+        port = held.getsockname()[1]
+        status(tmp_path, "aaaa1111", port)
+        assert [i.id for i in PortDiscovery.discover_all_unity_instances()] == ["Game@aaaa1111"]
+    assert PortDiscovery.discover_all_unity_instances() == []
+
+
 def test_an_editor_that_takes_a_moment_to_greet_is_waited_for(bridge, tmp_path, monkeypatch):
     """Just after a reload the port is held but nobody answers yet: that is not a closed editor."""
     editor = bridge(lambda count: time.sleep(3))  # too busy for the ping: listed all the same

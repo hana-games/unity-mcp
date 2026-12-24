@@ -602,23 +602,9 @@ namespace MCPForUnity.Editor.Services.Transport.Transports
                         return;
                     }
 
-                    // In stdio transport there is only ever one active Python server.
-                    // A new connection means the old one is dead — close stale clients so
-                    // their hung ReadFrameAsUtf8Async calls throw and exit cleanly.
-                    TcpClient[] staleClients;
-                    lock (clientsLock)
-                    {
-                        staleClients = activeClients.Where(c => c != client).ToArray();
-                    }
-                    if (staleClients.Length > 0)
-                    {
-                        McpLog.Info($"Closing {staleClients.Length} stale client(s) after new connection", always: false);
-                        foreach (var stale in staleClients)
-                        {
-                            try { stale.Close(); } catch { }
-                        }
-                    }
-
+                    // The others stay connected: each agent has its own server, and every one of them pings this port to
+                    // list the open editors. Closing the rest here cut off the command another one was waiting for. A server
+                    // that died closes its own socket, and a silent one is dropped when its read times out.
                     while (isRunning && !token.IsCancellationRequested)
                     {
                         try

@@ -82,7 +82,7 @@ namespace MCPForUnityTests.Editor.Services
         }
 
         [UnityTest]
-        public IEnumerator NewClient_WhileOldClientStillConnected_ClosesStaleClient()
+        public IEnumerator NewClient_WhileOldClientStillConnected_LeavesItConnected()
         {
             if (!StdioBridgeHost.IsRunning)
             {
@@ -120,33 +120,18 @@ namespace MCPForUnityTests.Editor.Services
                     string handshake2 = ReadLine(stream2, ReadTimeoutMs);
                     Assert.That(handshake2, Does.Contain("FRAMING=1"), "Second client should receive handshake");
 
-                    // Stale-client cleanup runs synchronously in HandleClientAsync before
-                    // the read loop, so by the time we read the handshake it's already done.
-                    // No yield needed — yielding here creates a window for the MCP Python
-                    // server to reconnect and close our test client as stale.
                     SendFrame(stream2, Encoding.UTF8.GetBytes("ping"));
                     byte[] pong2Bytes = ReadFrame(stream2, ReadTimeoutMs);
                     Assert.That(Encoding.UTF8.GetString(pong2Bytes), Does.Contain("pong"),
-                        "Second client should get pong after stale client cleanup");
+                        "Second client should get pong beside the first one");
 
                     client2.Close();
                 }
 
-                // First client should now be disconnected by the bridge.
-                // A read attempt should throw or return 0 bytes.
+                // Every agent's server pings the port to list the open editors: that must not cut off a client at work.
                 yield return null;
-                bool firstClientDisconnected = false;
-                try
-                {
-                    SendFrame(stream1, Encoding.UTF8.GetBytes("ping"));
-                    ReadFrame(stream1, 2000);
-                }
-                catch
-                {
-                    firstClientDisconnected = true;
-                }
-
-                Assert.IsTrue(firstClientDisconnected, "First client should be disconnected after second client connects");
+                SendFrame(stream1, Encoding.UTF8.GetBytes("ping"));
+                Assert.That(Encoding.UTF8.GetString(ReadFrame(stream1, ReadTimeoutMs)), Does.Contain("pong"), "First client should still be answered");
             }
             finally
             {
