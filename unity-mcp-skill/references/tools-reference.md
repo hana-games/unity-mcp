@@ -1531,7 +1531,7 @@ A development build of the game, on this computer, a phone or the network. Actio
 
 ### `debug_ui`
 
-UI Toolkit's debugger. Actions: `why_no_press`, `inspect` (`property`, `all`), `tree` (`depth`), `try_style` (`styles`), `revert_styles`, `panels`. `selector` says which element, `index` which of several, `window` looks in an editor window instead of the game.
+UI Toolkit's debugger. Actions: `why_no_press`, `inspect` (`property`, `all`), `tree` (`depth`), `layout` (what overlaps or goes past its parent; `view` draws it over the game: `wireframe`, `levels`, `kinds`, `spacing`, `overlaps`), `isolate` (only `selector` stays visible), `try_style` (`styles`), `revert_styles` (also takes views away), `panels`. `selector` says which element, `index` which of several, `window` looks in an editor window instead of the game.
 
 ### `project_audit`
 

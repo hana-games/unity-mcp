@@ -16,6 +16,7 @@ Public-safe: no internal or other project names anywhere in this file (see AGENT
 - [x] Memory: `memory_analyze`, `memory_objects`, `memory_holders` (the path from a static field or a scene object), comparison
   of two snapshots. The snapshot file is read here, without the Memory Profiler package.
 - [x] Frame Debugger: `frame_debugger_analyze`, one event whole with its picture.
+- [x] The layout of a live screen (`debug_ui` `layout`, `isolate`): views drawn over the game, and what overlaps.
 - [x] UI Toolkit debugger (`debug_ui`), Project Auditor (`project_audit`, Unity 6000.6 and later), a development build
   (`debug_player`).
 - [ ] Not possible from here: breakpoints and stepping in a build (an IDE does it), the picture of a player's Frame Debugger event.

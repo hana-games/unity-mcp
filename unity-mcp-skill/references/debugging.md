@@ -8,6 +8,7 @@ Ask one question first; each of these answers it in one call, and names what to 
 | What fills the memory? | `manage_profiler(action="memory_analyze")` |
 | Why so many draw calls? | `manage_profiler(action="frame_debugger_analyze")` |
 | Why does this button not react? | `debug_ui(action="why_no_press", selector="#play")` |
+| What overlaps or goes past its parent? | `debug_ui(action="layout", view="overlaps")` |
 | Why does it look like that? | `debug_ui(action="inspect", selector="#play")` |
 | What is wrong in the project? | `project_audit(action="run")` |
 | What does the phone or PC build say? | `debug_player(action="connect")`, then `log`, then any call above |
@@ -56,7 +57,9 @@ The game is paused while a frame is read, and goes on by itself after.
 debug_ui(action="tree", selector=".shop", depth=5)
 debug_ui(action="inspect", selector=".shop Button#buy", property="margin")   # the rules, the winner first, file and line
 debug_ui(action="try_style", selector="#buy", styles={"width": "50%"})       # look at it, then write it in the USS
-debug_ui(action="revert_styles")
+debug_ui(action="layout", selector=".shop", view="spacing")                  # the boxes over the game: take a screenshot
+debug_ui(action="isolate", selector=".shop .offer")                         # that part alone, where it stands
+debug_ui(action="revert_styles")                                            # styles, views and parts, all put back
 ```
 
 ## A debug build

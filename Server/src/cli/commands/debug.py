@@ -43,6 +43,6 @@ _command("player", "debug_player",
          ["list", "connect", "disconnect", "status", "log", "start", "stop"],
          "The game outside the editor: a development build.")
 _command("ui", "debug_ui",
-         ["panels", "tree", "inspect", "why_no_press", "try_style", "revert_styles"],
-         "Why an element looks as it does, or receives no press.")
+         ["panels", "tree", "inspect", "why_no_press", "layout", "isolate", "try_style", "revert_styles"],
+         "Why an element looks as it does, or receives no press, and how the layout is made.")
 _command("audit", "project_audit", ["run", "status", "issues"], "Unity's Project Auditor.")

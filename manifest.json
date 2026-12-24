@@ -63,7 +63,7 @@
     },
     {
       "name": "debug_ui",
-      "description": "UI Toolkit debugger on the live game: tree, matching styles with file and line, why an element gets no press (group: ui)"
+      "description": "UI Toolkit debugger on the live game: tree, matching styles with file and line, why an element gets no press, the layout's boxes and overlaps, one part alone (group: ui)"
     },
     {
       "name": "execute_code",
