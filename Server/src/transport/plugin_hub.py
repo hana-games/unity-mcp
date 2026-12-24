@@ -455,9 +455,11 @@ class PluginHub(WebSocketEndpoint):
     @staticmethod
     async def _answer(future: asyncio.Future, command_type: str, process_id: int | None, timeout: float) -> Any:
         """The command's result, or at once the dialog that keeps the editor from giving one."""
+        if not process_id:
+            return await asyncio.wait_for(future, timeout=timeout)
         limit = time.monotonic() + timeout
         seen = None
-        while process_id and limit - time.monotonic() > CHECK_EVERY_S:
+        while limit - time.monotonic() > CHECK_EVERY_S:
             if (await asyncio.wait([future], timeout=CHECK_EVERY_S))[0]:
                 break
             before, seen = seen, await asyncio.to_thread(waiting_dialog, process_id)
