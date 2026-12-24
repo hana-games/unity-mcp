@@ -182,6 +182,7 @@ class UnityInstanceMiddleware(Middleware):
           - Bare port number like "6401" (stdio only) -> resolved Name@hash
           - "Name@hash" exact match
           - Hash prefix (unique prefix match against running instances)
+          - Product name, or a folder around or inside the project
 
         Raises ValueError with a user-friendly message on failure.
         """
@@ -208,6 +209,8 @@ class UnityInstanceMiddleware(Middleware):
             for inst in instances:
                 if getattr(inst, "port", None) == port_int:
                     return inst.id
+            if named := target.pick(value, instances):
+                return named.id
             available = ", ".join(
                 f"{getattr(i, 'id', '?')} (port {getattr(i, 'port', '?')})"
                 for i in instances
@@ -224,12 +227,12 @@ class UnityInstanceMiddleware(Middleware):
 
         # Exact Name@hash match
         if "@" in value:
-            if value in ids:
-                return value
+            if value in ids or (transport == "http" and value in PluginHub.recently_disconnected_instances()):
+                return value  # one that restarts is waited for by the command itself
             available = ", ".join(ids) or "none"
             raise ValueError(
-                f"Instance '{value}' not found. Available: {available}. "
-                "Read mcpforunity://instances for current sessions."
+                f"Instance '{value}' not found: it is closed or restarting, and the call went to no other editor. "
+                f"Available: {available}. Read mcpforunity://instances for current sessions."
             )
 
         # Hash prefix match
@@ -246,6 +249,8 @@ class UnityInstanceMiddleware(Middleware):
                 f"Hash prefix '{value}' is ambiguous ({ambiguous}). "
                 "Provide the full Name@hash from mcpforunity://instances."
             )
+        if named := target.pick(value, instances):
+            return named.id
         available = ", ".join(ids) or "none"
         raise ValueError(
             f"No running Unity instance matches '{value}'. Available: {available}. "

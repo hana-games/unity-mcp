@@ -159,6 +159,19 @@ class PortDiscovery:
         return json.loads(path.read_text(encoding="utf-8"))
 
     @staticmethod
+    def project_on(port: int) -> str | None:
+        """The hash of the project whose editor wrote last that this port is its own; a port freed by one is taken by the next."""
+        claims = []
+        for path in PortDiscovery.get_registry_dir().glob("unity-mcp-status-*.json"):
+            try:
+                status = PortDiscovery.read_status(path)
+                if status.get("unity_port") == port:
+                    claims.append((str(status.get("last_heartbeat") or ""), path.stat().st_mtime, path.stem.rpartition("-")[2]))
+            except (OSError, ValueError, AttributeError):
+                continue
+        return max(claims)[2] if claims else None
+
+    @staticmethod
     def discover_unity_port() -> int:
         """
         Discover Unity port by scanning per-project and legacy registry files.

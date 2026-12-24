@@ -269,6 +269,7 @@ When multiple Unity Editors are running:
 # 1. List instances via resource: mcpforunity://instances
 # 2. Name the project on every call: other agents may share your connection
 manage_scene(action="get_hierarchy", unity_instance="MyProject@abc123")
+# or by its product name, or your own folder when the project is in it: unity_instance="/work/my-game"
 # A resource: mcpforunity://editor/state?unity_instance=MyProject@abc123
 ```
 

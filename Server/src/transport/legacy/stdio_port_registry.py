@@ -8,9 +8,18 @@ import time
 
 from core.config import config
 from models.models import UnityInstanceInfo
+from transport import target
 from transport.legacy.port_discovery import PortDiscovery
 
 logger = logging.getLogger("mcp-for-unity-server")
+
+
+class EditorGoneError(ConnectionError):
+    """The editor a command is for is closed or restarting: the command went to no other one."""
+
+    def __init__(self, instance_id: str, others: list[UnityInstanceInfo]):
+        editors = "; ".join(target.describe(i.name, i.hash, i.path) for i in others) or "none"
+        super().__init__(f"Unity editor {instance_id} is closed or restarting. The command was sent to no other editor. Open now: {editors}.")
 
 
 class StdioPortRegistry:
@@ -51,9 +60,12 @@ class StdioPortRegistry:
         return max(instances, key=_instance_sort_key)
 
     def get_port(self, instance_id: str | None = None) -> int:
+        """The port of this editor. One that was named and is not there is never replaced by another."""
         instance = self.get_instance(instance_id)
         if instance and isinstance(instance.port, int):
             return instance.port
+        if instance_id:
+            raise EditorGoneError(instance_id, self.get_instances())
         return PortDiscovery.discover_unity_port()
 
     def clear(self) -> None:

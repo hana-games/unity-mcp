@@ -7,8 +7,13 @@ from __future__ import annotations
 
 import json
 from contextvars import ContextVar
+from functools import lru_cache
+from itertools import islice
+from pathlib import Path, PureWindowsPath
 from typing import Any, Iterable
 from urllib.parse import parse_qsl, urlencode
+
+from core.config import config
 
 PROJECT_HEADER = "X-Unity-Project"
 PROJECT_VARIABLE = "UNITY_MCP_PROJECT"
@@ -21,7 +26,34 @@ _reached: ContextVar[list[str] | None] = ContextVar("unity_projects_reached", de
 
 def describe(name: str | None, project_hash: str | None, path: str | None = None) -> str:
     label = f"{name or 'Unknown'}@{project_hash}" if project_hash else (name or "Unknown")
+    product = product_name(path)
+    if product and product != name:
+        label = f"{label} [{product}]"
     return f"{label} ({path})" if path else label
+
+
+def product_name(path: str | None) -> str | None:
+    """The name the game shows, read from the project's settings: many projects keep Unity in a folder of the same name."""
+    if not path or config.http_remote_hosted:  # a hosted server does not open a path its client sent
+        return None
+    folder = Path(path)
+    settings = (folder.parent if folder.name.lower() == "assets" else folder) / "ProjectSettings" / "ProjectSettings.asset"
+    try:
+        return _read_product(settings, settings.stat().st_mtime_ns)
+    except (OSError, ValueError):
+        return None
+
+
+@lru_cache(maxsize=64)
+def _read_product(settings: Path, _changed: int) -> str | None:
+    with settings.open(encoding="utf-8", errors="replace") as text:
+        for line in islice(text, 60):
+            key, _, value = line.strip().partition(": ")
+            if key == "productName":
+                if value.startswith('"'):
+                    return json.loads(value)
+                return value[1:-1].replace("''", "'") if value.startswith("'") else value or None
+    return None
 
 
 def collect() -> list[str]:
@@ -37,7 +69,8 @@ def reached(project: str) -> None:
 
 
 def matches(wanted: str, name: str | None, project_hash: str | None, path: str | None) -> bool:
-    """Name@hash, a hash prefix of six characters or more, or the project's path or the end of it (my-game/client)."""
+    """Name@hash, a hash prefix of six characters or more, the product name, the project's path or the end of it (my-game/client),
+    or a full path around or inside the project, such as the folder the caller works in."""
     wanted = wanted.strip()
     if not wanted:
         return False
@@ -46,12 +79,32 @@ def matches(wanted: str, name: str | None, project_hash: str | None, path: str |
         return bool(full) and wanted.lower() == f"{name}@{full}".lower()
     if len(wanted) >= 6 and full.startswith(wanted.lower()):
         return True
-    ending = _parts(wanted)
-    return bool(ending) and _parts(path or "")[-len(ending):] == ending
+    if wanted.lower() == (product_name(path) or "").lower():
+        return True
+    asked, own = _parts(wanted), _parts(path or "")
+    if not asked or not own:
+        return False
+    if _is_full(wanted) and _is_full(path or ""):
+        shared = min(len(asked), len(own))
+        return asked[:shared] == own[:shared]
+    return own[-len(asked):] == asked
+
+
+def _is_full(path: str) -> bool:
+    return PureWindowsPath(path).is_absolute() or path.startswith(("/", "\\"))
 
 
 def matching(wanted: str, editors: Iterable[Any]) -> list[Any]:
-    return [e for e in editors if matches(wanted, e.name, e.hash, getattr(e, "path", None))]
+    return [e for e in editors if matches(wanted, *(getattr(e, field, None) for field in ("name", "hash", "path")))]
+
+
+def pick(wanted: str, editors: Iterable[Any]) -> Any | None:
+    """The one editor a product name or a folder names, None when none does. Raises ValueError when several do."""
+    found = matching(wanted, editors)
+    if len(found) > 1:
+        named = "; ".join(describe(e.name, e.hash, getattr(e, "path", None)) for e in found)
+        raise ValueError(f"'{wanted}' names several open projects: {named}. Pass the Name@hash of one.")
+    return found[0] if found else None
 
 
 def declare(tool: Any) -> Any:

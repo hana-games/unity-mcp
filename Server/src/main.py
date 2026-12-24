@@ -342,7 +342,7 @@ This server provides tools to interact with the Unity Game Engine Editor.
 
 Targeting Unity instances:
 - Use the resource mcpforunity://instances to list active Unity sessions (Name@hash).
-- When several are open, pass unity_instance="MyGame@abc123" (the exact Name@hash) on every tool call: it routes that call alone. For a resource, add it to the address: mcpforunity://editor/state?unity_instance=MyGame@abc123.
+- When several are open, pass unity_instance="MyGame@abc123" (the Name@hash, the product name, or your own folder when the project is in it) on every tool call: it routes that call alone. For a resource, add it to the address: mcpforunity://editor/state?unity_instance=MyGame@abc123.
 - set_active_instance sets one choice for the whole connection. Other agents may share that connection, so use it only when you know you are alone on it.
 - Every answer names the project it came from in unity_project: check it.
 

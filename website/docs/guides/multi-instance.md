@@ -29,6 +29,8 @@ Example: `MyGame@a1b2c3d4`.
 You can also reference an instance by:
 
 - **Hash prefix** (e.g. `a1b` if it's unambiguous)
+- **Product name** (`Star Garden`), the name the game shows
+- **Folder**: a full path around or inside the project, such as the folder you work in (`/work/star-garden`)
 - **Port number** — stdio transport only
 
 ## Discovering instances
@@ -37,7 +39,8 @@ Read the resource:
 
 > `mcpforunity://instances`
 
-It returns the list of currently connected Editors with their `Name@hash`, project path, transport, and port. Most MCP clients expose this as the `unity_instances` resource.
+It returns the list of currently connected Editors with their `Name@hash`, product name, project path, transport, and port. The
+product name and the path tell projects apart when their Unity folders share a name. Most MCP clients expose this as the `unity_instances` resource.
 
 ## Setting the active instance for the session
 
@@ -92,7 +95,11 @@ Over stdio, the server itself is started for the project, with the variable `UNI
 
 ## Which project answered
 
-Every answer carries `unity_project`, the editor the call really reached, with its path.
+Every answer carries `unity_project`, the editor the call really reached, with its product name and path:
+`game@a1b2c3d4 [Star Garden] (/work/star-garden/game)`.
+
+When that editor is closed or restarting, the call waits a moment, then says so. It is never sent to another editor, even
+one that took over the port.
 
 ## Routing a single call without changing the session default
 
@@ -104,7 +111,7 @@ manage_scene(action="get_hierarchy", unity_instance="MyGame@a1b2c3d4")
 
 This is useful for comparing two projects in the same prompt — e.g., "Read the same script from both projects and tell me what differs."
 
-The server accepts the same value formats as `set_active_instance`: `Name@hash`, hash prefix, or (stdio) port number.
+The server accepts the same value formats as `set_active_instance`: `Name@hash`, hash prefix, product name, folder, or (stdio) port number. A value that names several open projects is refused.
 
 ## What happens with no active instance
 

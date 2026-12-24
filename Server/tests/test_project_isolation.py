@@ -4,6 +4,7 @@ import asyncio
 import json
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from unittest.mock import Mock
 
 import httpx
@@ -150,9 +151,70 @@ async def test_a_configured_project_that_reloads_is_waited_for(server: FastMCP, 
     assert answer["success"] is False and "ran_in" not in json.dumps(answer)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("comes_back", [True, False])
+async def test_a_call_naming_a_project_that_restarts_waits_for_it_and_goes_to_no_other(
+    server: FastMCP, monkeypatch: pytest.MonkeyPatch, comes_back: bool,
+) -> None:
+    monkeypatch.setenv("UNITY_MCP_SESSION_RESOLVE_MAX_WAIT_S", "1")
+    registry = PluginHub._registry
+    await registry.unregister("first")
+    monkeypatch.setattr(PluginHub, "recently_disconnected_instances", lambda *_: [FIRST])
+
+    async def restart():
+        await asyncio.sleep(0.2)
+        if comes_back:
+            await registry.register("first", "game", FIRST.split("@")[1], "6000", "/work/one-game/game")
+
+    async with serving(server) as connect, connect() as client:
+        _, answer = await asyncio.gather(restart(), client.call_tool("write", {"unity_instance": FIRST}))
+    if comes_back:
+        assert answer.structured_content["data"]["ran_in"] == "/work/one-game/game"
+    else:
+        assert "sent to no other editor" in answer.structured_content["error"]
+
+
 def test_a_projects_assets_folder_names_the_project() -> None:
     assert target.matches("one-game/game", "game", "aaaaaaaa11111111", "/work/one-game/game/Assets")
     assert target.matches("one-game/game/Assets", "game", "aaaaaaaa11111111", "/work/one-game/game")
+
+
+@pytest.fixture
+def two_games(tmp_path):
+    """Two projects whose Unity folder has the same name, told apart by their product name."""
+    def make(folder: str, product: str) -> str:
+        path = tmp_path / folder / "game"
+        (path / "ProjectSettings").mkdir(parents=True)
+        (path / "ProjectSettings" / "ProjectSettings.asset").write_text(
+            f"%YAML 1.1\n--- !u!129 &1\nPlayerSettings:\n  companyName: Studio\n  productName: {product}\n", encoding="utf-8")
+        return path.as_posix()
+    return make("one-repo", "Star Garden"), make("two-repo", '"Caf\\xE9: Rush"'.replace("\\xE9", "\\u00E9"))
+
+
+def test_a_project_is_named_by_its_product_or_by_a_folder_of_the_caller(two_games, tmp_path) -> None:
+    editors = [Mock(hash=h, path=f"{p}/Assets") for h, p in zip(("aaaa1111", "bbbb2222"), two_games)]
+    for editor in editors:
+        editor.name = "game"
+    one, two = editors
+    assert target.pick("star garden", editors) is one and target.pick("Café: Rush", editors) is two
+    for folder, project in (("one-repo", one), ("two-repo/game", two), ("two-repo/game/Assets/Scripts", two)):
+        assert target.pick(str(tmp_path / folder), editors) is project
+    assert target.pick(str(tmp_path / "three-repo"), editors) is None
+    with pytest.raises(ValueError, match="several open projects.*Star Garden.*Café: Rush"):
+        target.pick(str(tmp_path), editors)
+
+
+def test_a_projects_product_name_is_shown_and_followed(two_games) -> None:
+    one, _ = two_games
+    assert target.describe("game", "aaaa1111", one) == f"game@aaaa1111 [Star Garden] ({one})"
+    (Path(one) / "ProjectSettings" / "ProjectSettings.asset").write_text("PlayerSettings:\n  productName: Moon Garden Two\n", encoding="utf-8")
+    assert target.product_name(one) == "Moon Garden Two"
+    assert target.product_name("/nowhere/game") is None
+
+
+def test_a_hosted_server_opens_no_path_its_client_sent(two_games, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "http_remote_hosted", True)
+    assert target.product_name(two_games[0]) is None
 
 
 @pytest.mark.parametrize("wanted, same", [

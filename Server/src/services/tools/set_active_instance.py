@@ -9,13 +9,15 @@ from transport.legacy.unity_connection import get_unity_connection_pool
 from transport.unity_instance_middleware import get_unity_instance_middleware
 from transport.plugin_hub import PluginHub
 from core.config import config
+from transport import target
 
 
 @mcp_for_unity_tool(
     unity_target=None,
     group=None,
     description=(
-        "Choose the Unity editor this whole connection works on. Accepts Name@hash, hash prefix, or port number (stdio only). "
+        "Choose the Unity editor this whole connection works on. Accepts Name@hash, a hash prefix, the product name, "
+        "your own folder when the project is in it, or a port number (stdio only). "
         "Every agent sharing the connection gets this choice: with several projects open, pass unity_instance on each call instead."
     ),
     annotations=ToolAnnotations(
@@ -29,7 +31,7 @@ from core.config import config
 )
 async def set_active_instance(
         ctx: Context,
-        instance: Annotated[str, "Target instance (Name@hash, hash prefix, or port number in stdio mode)"],
+        instance: Annotated[str, "Target project: Name@hash, hash prefix, product name, a folder around or inside it, or port number (stdio)"],
         switch: Annotated[bool, "Move the connection from the project it already chose, for every agent on it"] = False,
 ) -> dict[str, Any]:
     transport = (config.transport_mode or "stdio").lower()
@@ -46,7 +48,10 @@ async def set_active_instance(
         port_int = int(value)
         pool = get_unity_connection_pool()
         instances = pool.discover_all_instances(force_refresh=True)
-        match = next((inst for inst in instances if getattr(inst, "port", None) == port_int), None)
+        try:
+            match = next((inst for inst in instances if getattr(inst, "port", None) == port_int), None) or target.pick(value, instances)
+        except ValueError as several:
+            return {"success": False, "error": str(several)}
         if match is None:
             available = ", ".join(
                 f"{inst.id} (port {getattr(inst, 'port', '?')})" for inst in instances
@@ -115,9 +120,15 @@ async def set_active_instance(
             if inst_hash and inst_hash.lower().startswith(lookup):
                 matches.append(inst)
         if not matches:
+            try:
+                named = target.pick(value, instances)
+            except ValueError as several:
+                return {"success": False, "error": str(several)}
+            matches = [named] if named else []
+        if not matches:
             return {
                 "success": False,
-                "error": f"Instance hash '{value}' does not match any running Unity editors. "
+                "error": f"'{value}' is no hash, product name or folder of any running Unity editors. "
                 "Use mcpforunity://instances to confirm the available hashes."
             }
         if len(matches) > 1:
@@ -167,6 +178,7 @@ async def _choose(ctx: Context, chosen: Any, switch: bool, instances: list) -> d
                       if len(instances) > 1 else ""),
         "data": {
             "instance": chosen.id,
+            "product": target.product_name(getattr(chosen, "path", None)),
             "path": getattr(chosen, "path", None),
             "session_id": getattr(ctx, "session_id", None),
         },

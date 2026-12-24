@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from .test_helpers import DummyContext
+import transport.unity_transport  # noqa: F401 - loaded before the stand-in hub takes its place
 from core.config import config
 
 

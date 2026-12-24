@@ -953,10 +953,11 @@ class PluginHub(WebSocketEndpoint):
         return False
 
     @staticmethod
-    def _unavailable_retry_response(reason: str = "no_unity_session") -> dict[str, Any]:
+    def _unavailable_retry_response(reason: str = "no_unity_session", unity_instance: str | None = None) -> dict[str, Any]:
         return MCPResponse(
             success=False,
-            error="Unity session not available; please retry",
+            error=f"Unity editor {unity_instance} is closed or restarting; please retry. The command was sent to no other editor."
+            if unity_instance else "Unity session not available; please retry",
             hint="retry",
             data={"reason": reason, "retry_after_ms": 250},
         ).model_dump()
@@ -1148,11 +1149,11 @@ class PluginHub(WebSocketEndpoint):
                 command_type,
                 unity_instance or "default",
             )
-            return cls._unavailable_retry_response("no_unity_session")
+            return cls._unavailable_retry_response("no_unity_session", unity_instance)
 
         if not await cls._ensure_live_connection(session_id):
             if not retry_on_reload:
-                return cls._unavailable_retry_response("stale_connection")
+                return cls._unavailable_retry_response("stale_connection", unity_instance)
             try:
                 session_id = await cls._resolve_session_id(
                     unity_instance,
@@ -1160,9 +1161,9 @@ class PluginHub(WebSocketEndpoint):
                     retry_on_reload=True,
                 )
             except NoUnitySessionError:
-                return cls._unavailable_retry_response("no_unity_session")
+                return cls._unavailable_retry_response("no_unity_session", unity_instance)
             if not await cls._ensure_live_connection(session_id):
-                return cls._unavailable_retry_response("stale_connection")
+                return cls._unavailable_retry_response("stale_connection", unity_instance)
 
         # During domain reload / immediate reconnect windows, the plugin may be connected but not yet
         # ready to process execute commands on the Unity main thread (which can be further delayed when

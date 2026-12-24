@@ -47,7 +47,7 @@ class Bridge:
                     reply = self.answer(len(self.received))
                     if reply is None:
                         return
-                    data = json.dumps(reply).encode()
+                    data = json.dumps(reply, separators=(",", ":")).encode()
                     client.sendall(struct.pack(">Q", len(data)) + data)
             except OSError:
                 return
@@ -124,6 +124,23 @@ def test_an_editor_that_left_its_port_is_not_listed(tmp_path, monkeypatch):
         port = free.getsockname()[1]
     status(tmp_path, "aaaa1111", port)
     assert PortDiscovery.discover_all_unity_instances() == []
+
+
+@pytest.mark.parametrize("port_taken", [False, True])
+def test_an_editor_that_closed_is_never_replaced_by_another(tmp_path, monkeypatch, port_taken):
+    """The other editor answers, and may even have taken the port the closed one left."""
+    monkeypatch.setenv("UNITY_MCP_STATUS_DIR", str(tmp_path))
+    monkeypatch.setattr(uc.time, "sleep", lambda _: None)
+    other = Bridge(lambda count: {"status": "success", "result": {"message": "pong"}})
+    old_port = other.port
+    if not port_taken:
+        with socket.create_server(("127.0.0.1", 0)) as free:
+            old_port = free.getsockname()[1]
+    status(tmp_path, "bbbb2222", other.port)
+    with pytest.raises(ConnectionError, match="aaaa1111 is closed or restarting. The command was sent to no other editor.*bbbb2222"):
+        UnityConnection(port=old_port, instance_id="Game@aaaa1111").send_command("delete_scene", {}, max_attempts=2)
+    assert all(body == b"ping" for body in other.received)
+    other.server.close()
 
 
 def test_a_status_read_while_the_editor_rewrites_it_is_read_again(tmp_path):

@@ -27,6 +27,8 @@ Public-safe: no internal or other project names anywhere in this file (see AGENT
 - [x] Every tool declares `unity_instance`, so agents sharing one connection each reach their own project. A client can be tied to
   one project (`X-Unity-Project`, or `UNITY_MCP_PROJECT` over stdio), a session's choice is not moved by accident, every
   answer names the project it came from (`unity_project`).
+- [x] A project is shown with its product name and path, and chosen by either. A command whose editor is closed or restarting is
+  never sent to another one.
 - [x] Several agents over stdio: listing the editors no longer cuts off another agent's command, a busy or reloading editor stays
   listed, and one that is slow to greet is waited for.
 - [x] A dialog open in the editor is told at once, with its title and buttons, instead of a silent wait of minutes (Windows).

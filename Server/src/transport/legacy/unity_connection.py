@@ -17,7 +17,7 @@ from typing import Any
 
 from models.models import MCPResponse, UnityInstanceInfo
 from transport.editor_dialog import CHECK_EVERY_S, EditorDialogOpen, waiting_dialog
-from transport.legacy.stdio_port_registry import stdio_port_registry
+from transport.legacy.stdio_port_registry import EditorGoneError, stdio_port_registry
 
 
 logger = logging.getLogger("mcp-for-unity-server")
@@ -60,6 +60,10 @@ class UnityConnection:
             if self.sock:
                 return True
             try:
+                own = (self.instance_id or "").rpartition("@")[2]
+                holder = PortDiscovery.project_on(self.port) if own else None
+                if holder and holder != own:
+                    raise ConnectionError(f"port {self.port} is now the one of another project ({holder})")
                 # Bounded connect to avoid indefinite blocking
                 if connect_timeout is None:
                     connect_timeout = float(
@@ -367,6 +371,7 @@ class UnityConnection:
         except Exception as exc:
             logger.debug(f"Preflight status check failed: {exc}")
 
+        gone: EditorGoneError | None = None
         for attempt in range(attempts + 1):
             if deadline is not None and time.monotonic() >= deadline:
                 logger.warning(
@@ -381,6 +386,8 @@ class UnityConnection:
                 # so we reconnect instead of writing to a dead connection.
                 self._ensure_live_connection()
                 # Ensure connected (handshake occurs within connect())
+                if gone is not None:
+                    raise gone
                 t_conn_start = time.time()
                 if not self.sock and not self.connect(self._cap_to_deadline(config.connection_timeout, deadline)):
                     raise ConnectionError("Could not connect to Unity")
@@ -471,31 +478,14 @@ class UnityConnection:
                 # Re-discover the port for this specific instance
                 try:
                     stdio_port_registry.get_instances(force_refresh=True)
-                    new_port: int | None = None
-                    if self.instance_id:
-                        # Try to rediscover the specific instance via shared registry
-                        refreshed_instance = stdio_port_registry.get_instance(
-                            self.instance_id)
-                        if refreshed_instance and isinstance(refreshed_instance.port, int):
-                            new_port = refreshed_instance.port
-                            logger.debug(
-                                f"Rediscovered instance {self.instance_id} on port {new_port}")
-                        else:
-                            logger.warning(
-                                f"Instance {self.instance_id} not found during reconnection; falling back to port scan",
-                            )
-
-                    # Fallback to registry default if instance-specific discovery failed
-                    if new_port is None:
-                        new_port = stdio_port_registry.get_port(
-                            self.instance_id)
-                        logger.info(
-                            f"Using Unity port from stdio_port_registry: {new_port}")
-
+                    new_port = stdio_port_registry.get_port(self.instance_id)
+                    gone = None
                     if new_port != self.port:
                         logger.info(
                             f"Unity port changed {self.port} -> {new_port}")
                     self.port = new_port
+                except EditorGoneError as missing:
+                    gone = missing
                 except Exception as de:
                     logger.debug(f"Port discovery failed: {de}")
 
