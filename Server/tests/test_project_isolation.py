@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from contextlib import asynccontextmanager
 from unittest.mock import Mock
 
@@ -147,3 +148,18 @@ async def test_a_configured_project_that_reloads_is_waited_for(server: FastMCP, 
 ])
 def test_matches(wanted: str, same: bool) -> None:
     assert target.matches(wanted, "game", "aaaaaaaa11111111", "C:/work/one-game/game") is same
+
+
+@pytest.mark.asyncio
+async def test_an_editor_that_closed_is_waited_for_once_and_never_to_list_the_tools(server: FastMCP, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UNITY_MCP_SESSION_RESOLVE_MAX_WAIT_S", "1.5")
+    async with serving(server) as connect, connect() as client:
+        await client.call_tool("set_active_instance", {"instance": FIRST})
+        await PluginHub._registry.unregister("first")
+        start = time.monotonic()
+        await client.list_tools()
+        listed = time.monotonic() - start
+        answer = (await client.call_tool("write", {})).structured_content
+        waited = time.monotonic() - start - listed
+    assert answer["success"] is False
+    assert listed < 1 and 1.5 <= waited < 2.6

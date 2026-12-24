@@ -14,7 +14,7 @@ from fastmcp.server.middleware import Middleware, MiddlewareContext
 from core.config import config
 from services.registry import get_registered_tools
 from transport import target
-from transport.plugin_hub import PluginHub
+from transport.plugin_hub import NoUnitySessionError, PluginHub
 
 logger = logging.getLogger("mcp-for-unity-server")
 # Separate logger that propagates to root -> stderr so diagnostics show in console
@@ -398,7 +398,12 @@ class UnityInstanceMiddleware(Middleware):
                     # We only need session_id for HTTP transport routing.
                     # For stdio, we just need the instance ID.
                     # Pass user_id for remote-hosted mode session isolation
-                    session_id = await PluginHub._resolve_session_id(active_instance, user_id=user_id)
+                    # No waiting here: the command itself waits for an editor that reloads, and
+                    # listing the tools does not need one.
+                    session_id = await PluginHub._resolve_session_id(
+                        active_instance, user_id=user_id, retry_on_reload=False)
+                except NoUnitySessionError:
+                    logger.debug("No session for %s now; the command will wait for it", active_instance)
                 except (ConnectionError, ValueError, KeyError, TimeoutError) as exc:
                     # If resolution fails, it means the Unity instance is not reachable via HTTP/WS.
                     # If we are in stdio mode, this might still be fine if the user is just setting state?

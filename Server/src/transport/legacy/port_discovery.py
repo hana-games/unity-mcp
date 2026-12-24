@@ -30,6 +30,8 @@ class PortDiscovery:
     REGISTRY_FILE = "unity-mcp-port.json"  # legacy single-project file
     DEFAULT_PORT = 6400
     CONNECT_TIMEOUT = 0.3  # seconds, keep this snappy during discovery
+    RELOAD_GRACE = 180  # seconds a reload may take on a loaded computer before the editor counts as gone
+    BUSY_GRACE = 600  # seconds an editor that still holds its port may leave its status unwritten
 
     @staticmethod
     def get_registry_path() -> Path:
@@ -61,9 +63,10 @@ class PortDiscovery:
         return hashed
 
     @staticmethod
-    def _try_probe_unity_mcp(port: int) -> bool:
+    def _try_probe_unity_mcp(port: int) -> bool | None:
         """Quickly check if a MCP for Unity listener is on this port.
         Uses Unity's framed protocol: receives handshake, sends framed ping, expects framed pong.
+        None when something took the connection but was too busy to answer in time.
         """
         try:
             with socket.create_connection(("127.0.0.1", port), PortDiscovery.CONNECT_TIMEOUT) as s:
@@ -106,6 +109,9 @@ class PortDiscovery:
                     if response is None:
                         return False
                     return b'"message":"pong"' in response
+                except socket.timeout:
+                    logger.debug(f"Port {port} is taken but silent")
+                    return None
                 except Exception as e:
                     logger.debug(f"Port probe failed for {port}: {e}")
                     return False
@@ -282,8 +288,10 @@ class PortDiscovery:
 
                     age_s = (now - freshness).total_seconds()
 
-                    if is_reloading and age_s < 60:
+                    if is_reloading and age_s < PortDiscovery.RELOAD_GRACE:
                         pass  # keep it, status="reloading"
+                    elif is_alive is None and age_s < PortDiscovery.BUSY_GRACE:
+                        pass  # it accepts the connection: a busy editor, not a missing one
                     else:
                         logger.debug(
                             f"Instance {project_name}@{hash_value} has heartbeat but port {port} not responding")

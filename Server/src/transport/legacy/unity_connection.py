@@ -298,7 +298,7 @@ class UnityConnection:
 
         def read_status_file(target_hash: str | None = None) -> dict | None:
             try:
-                base_path = Path.home().joinpath('.unity-mcp')
+                base_path = PortDiscovery.get_registry_dir()
                 status_files = sorted(
                     base_path.glob('unity-mcp-status-*.json'),
                     key=lambda p: p.stat().st_mtime,
@@ -311,7 +311,8 @@ class UnityConnection:
                         if status_path.stem.endswith(target_hash):
                             with status_path.open('r') as f:
                                 return json.load(f)
-                # Fallback: return most recent regardless of hash
+                    # Another project's status says nothing about this one.
+                    return None
                 with status_files[0].open('r') as f:
                     return json.load(f)
             except FileNotFoundError:
@@ -359,6 +360,7 @@ class UnityConnection:
                 raise TimeoutError(
                     f"Command '{command_type}' exceeded total deadline of "
                     f"{total_timeout:.1f}s (connection wedged or Unity unresponsive)")
+            sent = answered = False
             try:
                 # Discard stale sockets left over from a previous domain reload
                 # so we reconnect instead of writing to a dead connection.
@@ -391,13 +393,13 @@ class UnityConnection:
                         self.sock.sendall(payload)
                     else:
                         self.sock.sendall(payload)
+                    sent = True
                     logger.info("[TIMING-STDIO] sendall took %.3fs command=%s", time.time() - t_send_start, command_type)
 
-                    # Cap the receive timeout to the remaining command budget (and use a
-                    # short timeout during retry bursts) so a wedged socket can't block
-                    # past the deadline.
+                    # Cap the receive timeout to the remaining command budget so a wedged
+                    # socket can't block past the deadline.
                     restore_timeout = None
-                    recv_timeout = 1.0 if attempt > 0 else self.sock.gettimeout()
+                    recv_timeout = self.sock.gettimeout()
                     if deadline is not None:
                         recv_timeout = self._cap_to_deadline(
                             recv_timeout or config.connection_timeout, deadline)
@@ -416,6 +418,7 @@ class UnityConnection:
                             self.sock.settimeout(restore_timeout)
 
                 # Parse
+                answered = command_type != 'ping'
                 if command_type == 'ping':
                     resp = json.loads(response_data.decode('utf-8'))
                     if resp.get('status') == 'success' and resp.get('result', {}).get('message') == 'pong':
@@ -429,6 +432,9 @@ class UnityConnection:
                     raise Exception(err)
                 return resp.get('result', {})
             except Exception as e:
+                if answered:
+                    # Unity ran the command and said it failed: sending it again would run it again.
+                    raise
                 logger.warning(
                     f"Unity communication attempt {attempt+1} failed: {e}")
                 try:
@@ -436,6 +442,11 @@ class UnityConnection:
                         self.sock.close()
                 finally:
                     self.sock = None
+
+                if sent and isinstance(e, TimeoutError) and (deadline is None or time.monotonic() < deadline):
+                    raise TimeoutError(
+                        f"Unity received '{command_type}' but has not answered; it may still be running it. "
+                        "Look at the editor's state before sending it again.") from e
 
                 # Re-discover the port for this specific instance
                 try:
