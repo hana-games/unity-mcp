@@ -36,6 +36,7 @@ def _make_middleware(monkeypatch, *, transport="stdio", plugin_hub_configured=Fa
     pool_instances: list of SimpleNamespace(id=..., hash=...)
     """
     plugin_hub_mod = types.ModuleType("transport.plugin_hub")
+    plugin_hub_mod.NoUnitySessionError = RuntimeError
 
     _sessions = sessions or {}
     _configured = plugin_hub_configured
