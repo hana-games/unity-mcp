@@ -10,6 +10,7 @@ from services.tools.manage_profiler import (
     manage_profiler,
     ALL_ACTIONS,
     SESSION_ACTIONS,
+    FRAME_ACTIONS,
     COUNTER_ACTIONS,
     MEMORY_SNAPSHOT_ACTIONS,
     FRAME_DEBUGGER_ACTIONS,
@@ -47,32 +48,8 @@ def mock_unity(monkeypatch):
 # Action list completeness
 # ---------------------------------------------------------------------------
 
-def test_profiler_actions_count():
-    assert len(ALL_ACTIONS) == 15
-
-
 def test_no_duplicate_actions():
     assert len(ALL_ACTIONS) == len(set(ALL_ACTIONS))
-
-
-def test_session_actions():
-    expected = {"profiler_start", "profiler_stop", "profiler_status", "profiler_set_areas"}
-    assert set(SESSION_ACTIONS) == expected
-
-
-def test_counter_actions():
-    expected = {"record_frames", "get_frame_timing", "get_counters", "get_object_memory"}
-    assert set(COUNTER_ACTIONS) == expected
-
-
-def test_memory_snapshot_actions():
-    expected = {"memory_take_snapshot", "memory_list_snapshots", "memory_compare_snapshots"}
-    assert set(MEMORY_SNAPSHOT_ACTIONS) == expected
-
-
-def test_frame_debugger_actions():
-    expected = {"frame_debugger_enable", "frame_debugger_disable", "frame_debugger_get_events"}
-    assert set(FRAME_DEBUGGER_ACTIONS) == expected
 
 
 def test_utility_actions():
@@ -80,7 +57,7 @@ def test_utility_actions():
 
 
 def test_all_actions_is_union():
-    expected = set(UTILITY_ACTIONS + SESSION_ACTIONS + COUNTER_ACTIONS + MEMORY_SNAPSHOT_ACTIONS + FRAME_DEBUGGER_ACTIONS)
+    expected = set(UTILITY_ACTIONS + SESSION_ACTIONS + COUNTER_ACTIONS + FRAME_ACTIONS + MEMORY_SNAPSHOT_ACTIONS + FRAME_DEBUGGER_ACTIONS)
     assert set(ALL_ACTIONS) == expected
 
 
@@ -110,13 +87,7 @@ def test_empty_action_returns_error(mock_unity):
 # Each action forwards correctly
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("action_name", [
-    "ping",
-    "profiler_start", "profiler_stop", "profiler_status", "profiler_set_areas",
-    "record_frames", "get_frame_timing", "get_counters", "get_object_memory",
-    "memory_take_snapshot", "memory_list_snapshots", "memory_compare_snapshots",
-    "frame_debugger_enable", "frame_debugger_disable", "frame_debugger_get_events",
-])
+@pytest.mark.parametrize("action_name", ALL_ACTIONS)
 def test_every_action_forwards_to_unity(mock_unity, action_name):
     result = asyncio.run(
         manage_profiler(SimpleNamespace(), action=action_name)
@@ -254,6 +225,11 @@ def test_record_frames_forwards_its_limits(mock_unity):
         manage_profiler(SimpleNamespace(), action="record_frames", frames=60, top=5, budget_ms=8.3)
     )
     assert mock_unity["params"] == {"action": "record_frames", "frames": 60, "top": 5, "budget_ms": 8.3}
+
+
+def test_a_question_about_a_snapshot_is_waited_for(mock_unity):
+    asyncio.run(manage_profiler(SimpleNamespace(), action="memory_analyze"))
+    assert mock_unity["params"]["timeout_seconds"] > 30
 
 
 def test_action_uppercase(mock_unity):

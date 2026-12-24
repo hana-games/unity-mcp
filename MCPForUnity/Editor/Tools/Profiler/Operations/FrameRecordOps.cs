@@ -40,20 +40,35 @@ namespace MCPForUnity.Editor.Tools.Profiler
             int frames = Mathf.Clamp(p.GetInt("frames") ?? DefaultFrames, 1, MaxFrames);
             int top = Mathf.Clamp(p.GetInt("top") ?? DefaultMarkers, 1, 100);
             float budget = p.GetFloat("budget_ms") ?? 1000f / 60f;
-            bool playing = EditorApplication.isPlaying;
-            if (playing && EditorApplication.isPaused)
-                return new ErrorResponse("Play mode is paused: no frame would be recorded.");
+            bool playing = ProfilerDriver.connectedProfiler > 0 || EditorApplication.isPlaying;
+            int first = ProfilerDriver.lastFrameIndex + 1;
+            if (await RunAsync(frames) is string refusal)
+                return new ErrorResponse(refusal);
+
+            first = Math.Max(first, ProfilerDriver.firstFrameIndex);
+            var read = new List<Frame>();
+            for (int index = first; index <= ProfilerDriver.lastFrameIndex && read.Count < frames; index++)
+                if (Read(index, playing) is Frame frame)
+                    read.Add(frame);
+            if (read.Count == 0)
+                return new ErrorResponse("No frame was recorded: the editor may be in the background with its updates throttled.");
+            return Report(read, playing, budget, top);
+        }
+
+        /// <summary>Lets the profiler record this many frames and leaves it as it was; null, or why it cannot.</summary>
+        internal static async Task<string> RunAsync(int frames)
+        {
+            bool player = ProfilerDriver.connectedProfiler > 0, playing = player || EditorApplication.isPlaying;
+            if (playing && !player && EditorApplication.isPaused)
+                return "Play mode is paused: no frame would be recorded.";
 
             bool wasEnabled = UProfiler.enabled, wasDriven = ProfilerDriver.enabled, wasEditor = ProfilerDriver.profileEditor;
-            int first, last;
             try
             {
                 ProfilerDriver.profileEditor = !playing;
                 ProfilerDriver.enabled = true;
-                UProfiler.enabled = true;
-                first = ProfilerDriver.lastFrameIndex + 1;
-                await WaitForAsync(first + frames);
-                last = ProfilerDriver.lastFrameIndex;
+                UProfiler.enabled = wasEnabled || !player;
+                await WaitForAsync(ProfilerDriver.lastFrameIndex + 1 + frames);
             }
             finally
             {
@@ -61,15 +76,7 @@ namespace MCPForUnity.Editor.Tools.Profiler
                 ProfilerDriver.enabled = wasDriven;
                 ProfilerDriver.profileEditor = wasEditor;
             }
-
-            first = Math.Max(first, ProfilerDriver.firstFrameIndex);
-            var read = new List<Frame>();
-            for (int index = first; index <= last && read.Count < frames; index++)
-                if (Read(index, playing) is Frame frame)
-                    read.Add(frame);
-            if (read.Count == 0)
-                return new ErrorResponse("No frame was recorded: the editor may be in the background with its updates throttled.");
-            return Report(read, playing, budget, top);
+            return null;
         }
 
         private static object Report(List<Frame> read, bool playing, float budget, int top)
@@ -84,8 +91,8 @@ namespace MCPForUnity.Editor.Tools.Profiler
                     worst_ms = Round(read.Max(frame => frame.Ui[i])),
                 };
             int over = read.Count(frame => frame.Ms > budget);
-            string summary = $"{read.Count} {(playing ? "game" : "editor")} frame(s): {Round(read.Average(f => f.Ms))} ms on average, " +
-                             $"{Round(worst.Ms)} ms at worst, {over} over {Round(budget)} ms.";
+            string summary = $"{read.Count} {(playing ? "game" : "editor")} frame(s): {Frames.FrameReader.Say(read.Average(f => f.Ms))} ms on average, " +
+                             $"{Frames.FrameReader.Say(worst.Ms)} ms at worst, {over} over {Frames.FrameReader.Say(budget)} ms.";
             return new SuccessResponse(summary, new
             {
                 source = playing ? "game" : "editor",

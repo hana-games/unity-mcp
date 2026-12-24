@@ -56,7 +56,7 @@ Essential scene, script, asset & editor tools (always on by default)
 - **[`read_console`](./core/read_console.md)** — Gets messages from or clears the Unity Editor console.
 - **[`refresh_unity`](./core/refresh_unity.md)** — Request a Unity asset database refresh and optionally a script compilation.
 - **[`script_apply_edits`](./core/script_apply_edits.md)** — Structured C# edits (methods/classes) with safer boundaries - prefer this over raw text.
-- **[`set_active_instance`](./core/set_active_instance.md)** — Set the active Unity instance for this client/session.
+- **[`set_active_instance`](./core/set_active_instance.md)** — Choose the Unity editor this client session works on.
 - **[`validate_script`](./core/validate_script.md)** — Validate a C# script and return diagnostics.
 
 ## `docs` &nbsp; (2 tools)
@@ -68,9 +68,11 @@ Unity API reflection and documentation lookup
 ProBuilder 3D modeling – requires com.unity.probuilder package
 - **[`manage_probuilder`](./probuilder/manage_probuilder.md)** — Manage ProBuilder meshes for in-editor 3D modeling.
 
-## `profiling` &nbsp; (1 tool)
-Unity Profiler session control, counters, memory snapshots & Frame Debugger
-- **[`manage_profiler`](./profiling/manage_profiler.md)** — Unity Profiler session control, counter reads, memory snapshots, and Frame Debugger.
+## `profiling` &nbsp; (3 tools)
+Why a game is slow or heavy: Profiler, memory snapshots, Frame Debugger, a debug build, Project Auditor
+- **[`debug_player`](./profiling/debug_player.md)** — Debugs the game outside the editor: a development build on this computer, on a phone, or on the network.
+- **[`manage_profiler`](./profiling/manage_profiler.md)** — Finds why a game is slow or heavy: Profiler, memory snapshots and Frame Debugger, on the game in Play mode, on the editor otherwise, or on a development build connected with debug_player.
+- **[`project_audit`](./profiling/project_audit.md)** — Unity's Project Auditor (Unity 6000.6 and later): problems in the code, settings and assets, grouped by rule with file and line, and what is new since the audit before.
 
 ## `scripting_ext` &nbsp; (2 tools)
 ScriptableObject management
@@ -82,8 +84,9 @@ Test runner & async test jobs
 - **[`get_test_job`](./testing/get_test_job.md)** — Polls an async Unity test job by job_id.
 - **[`run_tests`](./testing/run_tests.md)** — Starts a Unity test run asynchronously and returns a job_id immediately.
 
-## `ui` &nbsp; (1 tool)
-UI Toolkit (UXML, USS, UIDocument)
+## `ui` &nbsp; (2 tools)
+UI Toolkit (UXML, USS, UIDocument) and its debugger
+- **[`debug_ui`](./ui/debug_ui.md)** — UI Toolkit's debugger on the live game (or an editor window): why an element looks as it does, and why it does not receive a press.
 - **[`manage_ui`](./ui/manage_ui.md)** — Manages Unity UI Toolkit elements (UXML documents, USS stylesheets, UIDocument components).
 
 ## `vfx` &nbsp; (3 tools)

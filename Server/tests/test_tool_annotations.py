@@ -54,6 +54,12 @@ NON_DESTRUCTIVE = {
     "manage_tools",
     # Reads counters / starts a profiler session; writes no project asset.
     "manage_profiler",
+    # Reads a debug build; starts and stops only this project's own build.
+    "debug_player",
+    # Tries styles on the live panel only; no file changes.
+    "debug_ui",
+    # Keeps its reports in Library, which is never part of the project.
+    "project_audit",
     # Generate into a staging area; the import step is a separate tool.
     "generate_audio",
     "generate_image",

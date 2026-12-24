@@ -516,6 +516,20 @@ unity-mcp profiler memory-snapshot                          # Requires com.unity
 unity-mcp profiler stop
 ```
 
+### Debugging the Running Game
+
+The action, then any parameter of the tool as `key=value`. See [Debugging a Game](/guides/debugging).
+
+```bash
+unity-mcp debug frames analyze_frames frames=120            # Why a frame is slow
+unity-mcp debug memory memory_analyze                       # What fills the memory
+unity-mcp debug draws frame_debugger_analyze                # What is drawn, why batches break
+unity-mcp debug ui why_no_press selector="#play"            # What stops a press
+unity-mcp debug player start path=Builds/Windows/Game.exe   # A development build of this computer
+unity-mcp debug player log problems_only=true               # Its exceptions
+unity-mcp debug audit run                                   # Project Auditor
+```
+
 ### Reflection and Docs
 
 ```bash
@@ -570,6 +584,7 @@ unity-mcp raw manage_packages '{"action": "list_packages"}'
 | `code` | `clear-history`, `execute`, `history`, `read`, `replay`, `search` |
 | `component` | `add`, `modify`, `remove`, `set` |
 | `custom_tool` | `list` |
+| `debug` | `audit`, `draws`, `frames`, `memory`, `player`, `ui` |
 | `docs` | `get` |
 | `editor` | `add-layer`, `add-tag`, `console`, `custom-tool`, `deploy`, `menu`, `pause`, `play`, `poll-test`, `redo`, `refresh`, `remove-layer`, `remove-tag`, `restore`, `stop`, `tests`, `tool`, `undo` |
 | `gameobject` | `create`, `delete`, `duplicate`, `find`, `modify`, `move` |

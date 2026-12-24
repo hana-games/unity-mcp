@@ -90,7 +90,8 @@ Route commands to a specific Unity instance (multi-instance workflows).
 
 ```python
 set_active_instance(
-    instance="ProjectName@abc123"  # str, required - Name@hash or hash prefix
+    instance="ProjectName@abc123",  # str, required - Name@hash or hash prefix
+    switch=False                    # bool - needed to move a session that already chose another project
 )
 ```
 
@@ -1497,75 +1498,43 @@ See also: [ProBuilder Workflow Guide](probuilder-guide.md) for detailed patterns
 
 ## Profiler Tools
 
+Which call answers which question, with examples: [debugging.md](debugging.md). Group: `profiling` (opt-in via `manage_tools`); `debug_ui` is in `ui`.
+
 ### `manage_profiler`
 
-Unity Profiler session control, counter reads, memory snapshots, and Frame Debugger. Group: `profiling` (opt-in via `manage_tools`).
+Why a game is slow or heavy: Profiler, memory snapshots and Frame Debugger, on the game in Play mode, on the editor otherwise, or on the development build connected with `debug_player`.
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `action` | string | Yes | See action groups below |
-| `category` | string | For get_counters | Profiler category name (e.g. `Render`, `Scripts`, `Memory`, `Physics`) |
-| `counters` | list[str] | No | Specific counter names for get_counters. Omit to read all in category |
-| `object_path` | string | For get_object_memory | Scene hierarchy or asset path |
-| `log_file` | string | No | Path to `.raw` file for profiler_start recording |
-| `enable_callstacks` | bool | No | Enable allocation callstacks for profiler_start |
-| `areas` | dict[str, bool] | For profiler_set_areas | Area name to enabled/disabled mapping |
-| `snapshot_path` | string | No | Output path for memory_take_snapshot |
-| `search_path` | string | No | Search directory for memory_list_snapshots |
-| `snapshot_a` | string | For memory_compare_snapshots | First snapshot file path |
-| `snapshot_b` | string | For memory_compare_snapshots | Second snapshot file path |
-| `page_size` | int | No | Page size for frame_debugger_get_events (default 50) |
-| `cursor` | int | No | Cursor offset for frame_debugger_get_events |
+| Actions | Main parameters |
+|---------|-----------------|
+| **Frames:** `analyze_frames`, `record_frames`, `get_frame` | `frames` (default 120, at most 300), `top`, `budget_ms`, `frame`, `path`, `depth`, `min_ms`, `sort_by` (`time`, `allocations`), `thread` |
+| **Captures:** `capture_save`, `capture_load`, `capture_list`, `capture_compare`, `open_standalone_profiler` | `capture_path`, `capture_a`, `capture_b` |
+| **Memory:** `memory_analyze`, `memory_objects`, `memory_holders`, `memory_compare_snapshots`, `memory_take_snapshot`, `memory_list_snapshots`, `get_object_memory` | `snapshot_path`, `type`, `name`, `object`, `snapshot_a`, `snapshot_b`, `include_editor`, `object_path`, `search_path` |
+| **Frame Debugger:** `frame_debugger_analyze`, `frame_debugger_get_events`, `frame_debugger_get_event`, `frame_debugger_enable`, `frame_debugger_disable` | `max_events`, `index`, `properties`, `picture`, `max_resolution` |
+| **Session and counters:** `profiler_start`, `profiler_stop`, `profiler_status`, `profiler_set_areas`, `get_counters`, `get_frame_timing`, `ping` | `log_file`, `enable_callstacks`, `areas`, `category`, `counters` |
 
-**Action groups:**
-
-- **Session:** `profiler_start`, `profiler_stop`, `profiler_status`, `profiler_set_areas`
-- **Counters:** `record_frames`, `get_frame_timing`, `get_counters`, `get_object_memory`
-- **Memory Snapshot:** `memory_take_snapshot`, `memory_list_snapshots`, `memory_compare_snapshots` (requires `com.unity.memoryprofiler`)
-- **Frame Debugger:** `frame_debugger_enable`, `frame_debugger_disable`, `frame_debugger_get_events`
-- **Utility:** `ping`
+Paged lists take `page_size` and `cursor` (the answer's `next_cursor`).
 
 ```python
-# Check profiler availability
-manage_profiler(action="ping")
-
-# Start profiling (optionally record to file)
-manage_profiler(action="profiler_start")
+# One session: areas, a recording to a file, counters
+manage_profiler(action="profiler_set_areas", areas={"CPU": True, "GPU": True, "Memory": False})
 manage_profiler(action="profiler_start", log_file="Assets/profiler.raw", enable_callstacks=True)
-
-# Check profiler status
-manage_profiler(action="profiler_status")
-
-# Toggle profiler areas
-manage_profiler(action="profiler_set_areas", areas={"CPU": True, "GPU": True, "Rendering": True, "Memory": False})
-
-# Stop profiling
-manage_profiler(action="profiler_stop")
-
-# Read frame timing data (12 fields from FrameTimingManager)
-manage_profiler(action="get_frame_timing")
-
-# A screen that stutters: play it, then read 120 frames - the worst one, its markers, UI Toolkit per phase
-manage_profiler(action="record_frames", frames=120, budget_ms=16.6)
-
-# Read counters by category
 manage_profiler(action="get_counters", category="Render")
 manage_profiler(action="get_counters", category="Memory", counters=["Total Used Memory", "GC Used Memory"])
-
-# Get memory size of a specific object
 manage_profiler(action="get_object_memory", object_path="Player/Mesh")
-
-# Memory snapshots (requires com.unity.memoryprofiler)
-manage_profiler(action="memory_take_snapshot")
-manage_profiler(action="memory_take_snapshot", snapshot_path="Assets/Snapshots/baseline.snap")
-manage_profiler(action="memory_list_snapshots")
-manage_profiler(action="memory_compare_snapshots", snapshot_a="Assets/Snapshots/before.snap", snapshot_b="Assets/Snapshots/after.snap")
-
-# Frame Debugger
-manage_profiler(action="frame_debugger_enable")
-manage_profiler(action="frame_debugger_get_events", page_size=20, cursor=0)
-manage_profiler(action="frame_debugger_disable")
+manage_profiler(action="profiler_stop")
 ```
+
+### `debug_player`
+
+A development build of the game, on this computer, a phone or the network. Actions: `list`, `connect` (`player` or `address`), `start` (`path`), `log` (`problems_only`, `filter_text`, `after`, `count`, `clear`, `source`: `live` or `file`), `status`, `disconnect`, `stop`.
+
+### `debug_ui`
+
+UI Toolkit's debugger. Actions: `why_no_press`, `inspect` (`property`, `all`), `tree` (`depth`), `try_style` (`styles`), `revert_styles`, `panels`. `selector` says which element, `index` which of several, `window` looks in an editor window instead of the game.
+
+### `project_audit`
+
+Unity's Project Auditor (Unity 6000.6 and later). Actions: `run` (`subjects`: `code`, `settings`, `assets`, `scenes`), `status`, `issues` (`rule`, `only_new`). `areas`, `path` and `include_packages` filter. Needs the package `com.unity.project-auditor-rules`, which comes with the editor.
 
 ---
 

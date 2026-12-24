@@ -54,6 +54,28 @@ set_active_instance(instance="a1b")         # hash prefix
 set_active_instance(instance="6401")        # port number (stdio only)
 ```
 
+A session that already chose a project is not moved to another one by accident: agents sharing one connection share this
+choice, so changing it needs `switch=true`.
+
+```
+set_active_instance(instance="OtherGame@b2c3d4e5", switch=true)
+```
+
+## Tying a client to one project
+
+Over HTTP, a client whose configuration sends the header `X-Unity-Project` works on that project only, whatever other
+clients of the server do. The value is `Name@hash`, a hash prefix of six characters or more, or the project's path or the
+end of it (`my-game/client`). When that project is closed, a call is refused: it never goes to another editor.
+
+```json
+{ "mcpServers": { "unityMCP": { "type": "http", "url": "http://localhost:8080/mcp",
+  "headers": { "X-Unity-Project": "my-game/client" } } } }
+```
+
+## Which project answered
+
+Every answer carries `unity_project`, the editor the call really reached, with its path.
+
 ## Routing a single call without changing the session default
 
 Pass `unity_instance` on the individual tool call:
