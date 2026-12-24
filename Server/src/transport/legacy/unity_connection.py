@@ -521,6 +521,8 @@ class UnityConnection:
 class UnityConnectionPool:
     """Manages connections to multiple Unity Editor instances"""
 
+    CONNECT_WAIT_S = 15.0
+
     def __init__(self):
         self._connections: dict[str, UnityConnection] = {}
         self._known_instances: dict[str, UnityInstanceInfo] = {}
@@ -707,27 +709,39 @@ class UnityConnectionPool:
 
         # Return existing connection or create new one
         with self._pool_lock:
-            if target.id not in self._connections:
+            conn = self._connections.get(target.id)
+            if conn is None:
                 logger.info(
                     f"Creating new connection to Unity instance: {target.id} (port {target.port})")
                 conn = UnityConnection(port=target.port, instance_id=target.id)
-                if not conn.connect():
-                    raise ConnectionError(
-                        f"Failed to connect to Unity instance '{target.id}' on port {target.port}. "
-                        f"Ensure the Unity Editor is running."
-                    )
-                self._connections[target.id] = conn
             else:
                 # Update existing connection with instance_id and port if changed
-                conn = self._connections[target.id]
                 conn.instance_id = target.id
                 if conn.port != target.port:
                     logger.info(
                         f"Updating cached port for {target.id}: {conn.port} -> {target.port}")
                     conn.port = target.port
                 logger.debug(f"Reusing existing connection to: {target.id}")
+                return conn
 
-            return self._connections[target.id]
+        # Outside the lock: waiting for one editor does not hold up the calls to another.
+        if target.status != "reloading":  # send_command knows how to wait for a reload
+            self._wait_for_connection(conn, target)
+        with self._pool_lock:
+            return self._connections.setdefault(target.id, conn)
+
+    def _wait_for_connection(self, conn: UnityConnection, target: UnityInstanceInfo) -> None:
+        """The editor is listed, so it runs: just after a reload, or busy, it takes a moment to greet a connection."""
+        limit = time.monotonic() + self.CONNECT_WAIT_S
+        while not conn.connect():
+            if time.monotonic() >= limit:
+                raise ConnectionError(
+                    f"Unity instance '{target.id}' does not answer on port {conn.port}. It is closed, busy, "
+                    "or a dialog in the editor waits for an answer.")
+            time.sleep(0.25)
+            refreshed = next((i for i in self.discover_all_instances(force_refresh=True) if i.id == target.id), None)
+            if refreshed is not None:
+                conn.port = refreshed.port
 
     def disconnect_all(self):
         """Disconnect all active connections"""

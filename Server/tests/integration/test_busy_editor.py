@@ -120,3 +120,27 @@ def test_an_editor_that_left_its_port_is_not_listed(tmp_path, monkeypatch):
         port = free.getsockname()[1]
     status(tmp_path, "aaaa1111", port)
     assert PortDiscovery.discover_all_unity_instances() == []
+
+
+def test_an_editor_that_takes_a_moment_to_greet_is_waited_for(bridge, tmp_path, monkeypatch):
+    """Just after a reload the port is held but nobody answers yet: that is not a closed editor."""
+    editor = bridge(lambda count: time.sleep(3))  # too busy for the ping: listed all the same
+    status(tmp_path, "aaaa1111", editor.port)
+    greeted, connect = [], UnityConnection.connect
+
+    def slow(self, *args, **kwargs):
+        greeted.append(1)
+        return connect(self, *args, **kwargs) if len(greeted) > 2 else False
+
+    monkeypatch.setattr(UnityConnection, "connect", slow)
+    assert uc.UnityConnectionPool().get_connection("Game@aaaa1111").sock is not None
+    assert len(greeted) == 3
+
+
+def test_an_editor_that_never_greets_is_told_apart_from_a_closed_one(bridge, tmp_path, monkeypatch):
+    editor = bridge(lambda count: time.sleep(3))  # too busy for the ping: listed all the same
+    status(tmp_path, "aaaa1111", editor.port)
+    monkeypatch.setattr(UnityConnection, "connect", lambda self, *args, **kwargs: False)
+    monkeypatch.setattr(uc.UnityConnectionPool, "CONNECT_WAIT_S", 0.3)
+    with pytest.raises(ConnectionError, match="dialog in the editor"):
+        uc.UnityConnectionPool().get_connection("Game@aaaa1111")
