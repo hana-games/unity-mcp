@@ -86,7 +86,7 @@ Test runner & async test jobs
 
 ## `ui` &nbsp; (2 tools)
 UI Toolkit (UXML, USS, UIDocument) and its debugger
-- **[`debug_ui`](./ui/debug_ui.md)** — UI Toolkit's debugger on the live game (or an editor window): why an element looks as it does, and why it does not receive a press.
+- **[`debug_ui`](./ui/debug_ui.md)** — UI Toolkit's debugger on the live game (or an editor window): why an element looks as it does, why it does not receive a press, how the layout is made.
 - **[`manage_ui`](./ui/manage_ui.md)** — Manages Unity UI Toolkit elements (UXML documents, USS stylesheets, UIDocument components).
 
 ## `vfx` &nbsp; (3 tools)

@@ -11,13 +11,13 @@ namespace MCPForUnity.Editor.Tools.UiDebug
 {
     /// <summary>
     /// UI Toolkit's debugger for an agent: the live tree of a panel, the rules that made an element look as it does with the line
-    /// they are written at, why it does not receive a press, and a style tried without changing a file.
+    /// they are written at, why it does not receive a press, how its layout is made, and a style tried without changing a file.
     /// </summary>
     [McpForUnityTool("debug_ui", AutoRegister = false, Group = "ui")]
     public static class DebugUi
     {
-        private const string Actions = "panels, tree, inspect, why_no_press, try_style, revert_styles";
-        private const int DefaultPage = 80, MaxPage = 400, DefaultDepth = 8, LongestText = 60, MostMatches = 10;
+        private const string Actions = "panels, tree, inspect, why_no_press, layout, isolate, try_style, revert_styles";
+        private const int DefaultPage = 80, MaxPage = 400, DefaultDepth = 8, LongestText = 60, MostMatches = 10, MostProblems = 60;
 
         /// <summary>What decides where an element is and whether it shows, given without being asked for.</summary>
         private static readonly string[] MainStyles =
@@ -31,7 +31,10 @@ namespace MCPForUnity.Editor.Tools.UiDebug
             var p = new ToolParams(@params ?? new JObject());
             string action = p.Get("action")?.ToLowerInvariant();
             if (action == "revert_styles")
-                return new SuccessResponse($"{StyleTrial.Revert()} tried style(s) put back.");
+            {
+                int views = UiLayoutView.Hide(), styles = StyleTrial.Revert();
+                return new SuccessResponse($"{styles} tried style(s) put back, {views} layout view(s) taken away.");
+            }
             var panels = UiFinder.Panels();
             if (action == "panels")
                 return new SuccessResponse($"{panels.Count} panel(s) of the game are live.{(Application.isPlaying ? "" : " The game is not playing.")}", new
@@ -49,6 +52,10 @@ namespace MCPForUnity.Editor.Tools.UiDebug
             string selector = p.Get("selector");
             if (action == "tree")
                 return Tree(p, within, selector);
+            if (action == "layout")
+                return Layout(p, within, selector);
+            if (action == "isolate")
+                return Isolate(within, selector);
             if (action != "inspect" && action != "why_no_press" && action != "try_style")
                 return new ErrorResponse($"'action' must be one of: {Actions}.");
             if (string.IsNullOrEmpty(selector))
@@ -186,6 +193,43 @@ namespace MCPForUnity.Editor.Tools.UiDebug
                 receives = answer.Receives, reasons = answer.Reasons, point = new { answer.Point.x, answer.Point.y },
                 pressed = answer.Hit == null ? null : UiFinder.PathOf(answer.Hit), element = UiFinder.PathOf(element), also_matching = others,
             });
+        }
+
+        private static object Layout(ToolParams p, List<UiFinder.Shown> within, string selector)
+        {
+            string view = p.Get("view")?.ToLowerInvariant();
+            if (view != null && Array.IndexOf(UiLayoutView.Views, view) < 0)
+                return new ErrorResponse($"'view' must be one of: {string.Join(", ", UiLayoutView.Views)}.");
+            var problems = new List<UiLayout.Problem>();
+            UiLayoutView.Hide();
+            foreach (var shown in within)
+            {
+                var roots = string.IsNullOrEmpty(selector) ? new List<VisualElement> { shown.Root } : UiFinder.Find(shown.Root, selector);
+                problems.AddRange(roots.SelectMany(x => UiLayout.Problems(UiLayout.Boxes(x))));
+                if (view != null && roots.Count > 0)
+                    UiLayoutView.Show(shown.Root, roots, view);
+            }
+            string drawn = view == null ? "" : " The view is drawn over the game from the next frame: take a screenshot to see it, revert_styles takes it away.";
+            return new SuccessResponse($"{problems.Count} thing(s) a layout rarely means to do.{drawn}", new
+            {
+                problems = problems.Take(MostProblems).Select(x => new { kind = x.Kind, element = UiFinder.PathOf(x.Box.Element), message = x.Message, at = UiPress.Shape(x.At) }),
+                legend = view == null ? null : UiLayoutView.Legend(view),
+            });
+        }
+
+        private static object Isolate(List<UiFinder.Shown> within, string selector)
+        {
+            if (string.IsNullOrEmpty(selector))
+                return new ErrorResponse("'selector' says which part to show alone: #name, .class or Type, one inside another.");
+            var parts = within.SelectMany(x => UiFinder.Find(x.Root, selector)).ToList();
+            if (parts.Count == 0)
+                return new ErrorResponse($"0 element(s) match '{selector}'.");
+            // Children inherit it, so two levels are enough: the panel's root, then each part.
+            foreach (var shown in within)
+                StyleTrial.Set(shown.Root, "visibility", "hidden");
+            foreach (var part in parts)
+                StyleTrial.Set(part, "visibility", "visible");
+            return new SuccessResponse($"{parts.Count} part(s) shown alone, where they stand; nothing moved. revert_styles brings the rest back.", new { parts = parts.Take(MostMatches).Select(UiFinder.PathOf) });
         }
 
         private static object TryStyle(JObject @params, VisualElement element, List<string> others)

@@ -37,6 +37,7 @@ namespace MCPForUnityTests.Editor.Tools
         [TearDown]
         public void CloseWhatWasOpened()
         {
+            UiLayoutView.Hide();
             StyleTrial.Revert();
             if (_window)
                 _window.Close();
@@ -151,6 +152,45 @@ namespace MCPForUnityTests.Editor.Tools
             Assert.AreEqual(2, UiFinder.Find(root, "Button").Count);
             Assert.AreSame(buy, UiFinder.Find(root, ".shop Button#buy.cta").Single());
             Assert.IsEmpty(UiFinder.Find(root, ".shop #other"));
+        }
+
+        [UnityTest]
+        public IEnumerator ALayout_TellsWhatOverlaps_ShowsIt_AndPutsAPartAlone()
+        {
+            _window = ScriptableObject.CreateInstance<EditorWindow>();
+            _window.titleContent = new GUIContent("McpLayout");
+            _window.position = new Rect(50, 50, 300, 300);
+            _window.Show();
+            var row = new VisualElement { name = "row", style = { width = 100, height = 40, flexDirection = FlexDirection.Row } };
+            var first = new VisualElement { name = "first", style = { width = 50, height = 40, flexShrink = 0 } };
+            var second = new VisualElement { name = "second", style = { width = 90, height = 40, flexShrink = 0, marginLeft = -20 } };
+            var badge = new VisualElement { name = "badge", style = { position = Position.Absolute, left = 0, top = 0, width = 30, height = 30 } };
+            row.Add(first);
+            row.Add(second);
+            row.Add(badge);
+            _window.rootVisualElement.Add(row);
+            for (int i = 0; i < 10 && !(second.worldBound.width > 0); i++)
+                yield return null;
+            if (!(second.worldBound.width > 0))
+                Assert.Ignore("This editor lays no window out.");
+
+            JObject Ask(string action, string view = null) =>
+                JObject.FromObject(DebugUi.HandleCommand(new JObject { ["action"] = action, ["window"] = "McpLayout", ["selector"] = "#row", ["view"] = view }));
+
+            var told = Ask("layout", "overlaps")["data"]["problems"].Select(x => $"{x["kind"]} {((string)x["element"]).Split(' ').Last()}").ToArray();
+            CollectionAssert.AreEquivalent(new[] { "overlap #second", "outside #second" }, told);
+            Assert.IsNotNull(_window.rootVisualElement.Q("mcp-layout-view"));
+            Assert.IsFalse(Ask("layout", "nope").Value<bool>("success"));
+
+            Assert.IsTrue(Ask("isolate").Value<bool>("success"));
+            yield return null;
+            Assert.AreEqual(Visibility.Hidden, _window.rootVisualElement.resolvedStyle.visibility);
+            Assert.AreEqual(Visibility.Visible, first.resolvedStyle.visibility);
+
+            Ask("revert_styles");
+            yield return null;
+            Assert.IsNull(_window.rootVisualElement.Q("mcp-layout-view"));
+            Assert.AreEqual(Visibility.Visible, _window.rootVisualElement.resolvedStyle.visibility);
         }
 
         [UnityTest]
