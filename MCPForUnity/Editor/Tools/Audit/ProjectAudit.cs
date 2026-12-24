@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using MCPForUnity.Editor.Helpers;
 using Newtonsoft.Json.Linq;
@@ -137,13 +138,16 @@ namespace MCPForUnity.Editor.Tools.Audit
                     return new
                     {
                         rule = g.Key, title = rule?.Title, severity = g.First().Severity.ToString(), count = g.Count(), new_count = compared ? g.Count(appeared.Contains) : (int?)null,
-                        areas = rule == null ? null : ((Areas)rule.Areas).ToString(), advice = rule?.Recommendation, where = g.Take(Examples).Select(Where),
+                        areas = rule == null ? null : ((Areas)rule.Areas).ToString(), advice = Plain(rule?.Recommendation), where = g.Take(Examples).Select(Where),
                     };
                 }),
                 rules_left_out = Math.Max(0, groups.Count - most),
                 next = "action=issues rule=<rule> lists every place; only_new=true only what appeared.",
             });
         }
+
+        /// <summary>Without the tags the Project Auditor window reads.</summary>
+        private static string Plain(string advice) => advice == null ? null : Regex.Replace(advice, "</?[bi]>", "");
 
         private static object Issues(ToolParams p)
         {

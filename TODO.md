@@ -2,6 +2,12 @@
 
 Public-safe: no internal or other project names anywhere in this file (see AGENTS.md).
 
+## Before 10.7.0 reaches main
+
+- [ ] The package's whole EditMode suite in Unity: only the tests of the debugging tools and of the bridge were run there (23).
+- [ ] The package in a real game project, with its own tools added next to ours.
+- [ ] `debug_player` with a phone.
+
 ## Debugging a running game - one call answers one question
 
 - [x] Slow frames: `manage_profiler` `analyze_frames` (hot path, by time, by allocation, what recurs), `get_frame`, captures saved,
