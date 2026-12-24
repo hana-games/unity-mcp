@@ -40,8 +40,7 @@ namespace MCPForUnity.Editor.Services
 
         static HttpAutoStartHandler()
         {
-            if (Application.isBatchMode &&
-                string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("UNITY_MCP_ALLOW_BATCH")))
+            if (!EditorProcess.HostsBridge)
             {
                 return;
             }

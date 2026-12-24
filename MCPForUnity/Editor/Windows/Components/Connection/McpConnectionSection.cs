@@ -191,7 +191,7 @@ namespace MCPForUnity.Editor.Windows.Components.Connection
                 EditorConfigurationCache.Instance.SetUseHttpTransport(useHttp);
 
                 // Clear any stale resume flags when user manually changes transport
-                try { EditorPrefs.DeleteKey(EditorPrefKeys.ResumeStdioAfterReload); } catch { }
+                try { SessionState.EraseBool(EditorPrefKeys.ResumeStdioAfterReload); } catch { }
                 HttpBridgeReloadHandler.CancelPendingResume();
                 HttpAutoStartHandler.CancelPendingReconnect();
 
@@ -422,7 +422,7 @@ namespace MCPForUnity.Editor.Windows.Components.Connection
                 // Check if we're resuming the stdio bridge after a domain reload.
                 // During this brief window, show "Resuming..." instead of "No Session" to avoid UI flicker.
                 bool isStdioResuming = stdioSelected
-                    && EditorPrefs.GetBool(EditorPrefKeys.ResumeStdioAfterReload, false);
+                    && SessionState.GetBool(EditorPrefKeys.ResumeStdioAfterReload, false);
 
                 if (isStdioResuming)
                 {
@@ -855,7 +855,7 @@ namespace MCPForUnity.Editor.Windows.Components.Connection
                     // Clear any resume flags when user manually ends the session to prevent
                     // getting stuck in "Resuming..." state (the flag may have been set by a
                     // domain reload that started just before the user clicked End Session)
-                    try { EditorPrefs.DeleteKey(EditorPrefKeys.ResumeStdioAfterReload); } catch { }
+                    try { SessionState.EraseBool(EditorPrefKeys.ResumeStdioAfterReload); } catch { }
                     HttpBridgeReloadHandler.CancelPendingResume();
                     HttpAutoStartHandler.CancelPendingReconnect();
 
@@ -951,7 +951,7 @@ namespace MCPForUnity.Editor.Windows.Components.Connection
                 connectionToggleButton?.SetEnabled(false);
 
                 // Clear resume flags to prevent getting stuck in "Resuming..." state
-                try { EditorPrefs.DeleteKey(EditorPrefKeys.ResumeStdioAfterReload); } catch { }
+                try { SessionState.EraseBool(EditorPrefKeys.ResumeStdioAfterReload); } catch { }
                 HttpBridgeReloadHandler.CancelPendingResume();
                 HttpAutoStartHandler.CancelPendingReconnect();
 

@@ -1,7 +1,9 @@
 """An editor that is busy, not gone: it stays listed, its command runs once, and another project's state is never taken for its own."""
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 import socket
 import struct
 import threading
@@ -12,6 +14,8 @@ import pytest
 
 import transport.legacy.unity_connection as uc
 from core.config import config
+from transport import plugin_hub
+from transport.editor_dialog import EditorDialogOpen, waiting_dialog
 from transport.legacy.port_discovery import PortDiscovery
 from transport.legacy.unity_connection import UnityConnection
 
@@ -157,3 +161,35 @@ def test_an_editor_that_never_greets_is_told_apart_from_a_closed_one(bridge, tmp
     monkeypatch.setattr(uc.UnityConnectionPool, "CONNECT_WAIT_S", 0.3)
     with pytest.raises(ConnectionError, match="dialog in the editor"):
         uc.UnityConnectionPool().get_connection("Game@aaaa1111")
+
+
+def test_a_dialog_in_the_editor_is_told_instead_of_waited_for(monkeypatch, bridge, tmp_path):
+    """Unity stops at a dialog until somebody clicks: the agent used to wait minutes and learn nothing."""
+    monkeypatch.setenv("UNITY_MCP_STATUS_DIR", str(tmp_path))
+    editor = bridge(lambda count: time.sleep(20))
+    status(tmp_path, "aaaa1111", editor.port, process_id=4242)
+    monkeypatch.setattr(uc, "CHECK_EVERY_S", 0.2)
+    monkeypatch.setattr(uc, "waiting_dialog", lambda pid: "'Save changes?' (Save, Cancel)" if pid == 4242 else None)
+    began = time.monotonic()
+    with pytest.raises(EditorDialogOpen, match="Save changes"):
+        uc.UnityConnection(port=editor.port, instance_id="Game@aaaa1111").send_command("run_tests", {})
+    assert time.monotonic() - began < 5
+
+
+def test_a_dialog_is_told_over_http_too(monkeypatch):
+    monkeypatch.setattr(plugin_hub, "CHECK_EVERY_S", 0.05)
+    monkeypatch.setattr(plugin_hub, "waiting_dialog", lambda pid: "'Save changes?'")
+
+    async def ask(process_id):
+        future = asyncio.get_running_loop().create_future()
+        asyncio.get_running_loop().call_later(0.4, lambda: future.done() or future.set_result("done"))
+        return await plugin_hub.PluginHub._answer(future, "run_tests", process_id, 5)
+
+    with pytest.raises(EditorDialogOpen, match="Save changes"):
+        asyncio.run(ask(4242))
+    assert asyncio.run(ask(None)) == "done"
+
+
+def test_a_process_without_a_dialog_tells_none():
+    assert waiting_dialog(os.getpid()) is None
+    assert waiting_dialog(None) is None

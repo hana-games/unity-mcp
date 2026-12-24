@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from transport.legacy.port_discovery import PortDiscovery
 import random
+import select
 import socket
 import struct
 import threading
@@ -15,6 +16,7 @@ import time
 from typing import Any
 
 from models.models import MCPResponse, UnityInstanceInfo
+from transport.editor_dialog import CHECK_EVERY_S, EditorDialogOpen, waiting_dialog
 from transport.legacy.stdio_port_registry import stdio_port_registry
 
 
@@ -169,6 +171,21 @@ class UnityConnection:
                     "Connection closed before reading expected bytes")
             data.extend(chunk)
         return bytes(data)
+
+    @staticmethod
+    def _wait_for_answer(sock: socket.socket, command_type: str, process_id: int, timeout: float | None) -> None:
+        """Until the answer starts to arrive, watch for a dialog: with one open it never would."""
+        limit = None if timeout is None else time.monotonic() + timeout
+        seen = None
+        while True:
+            left = CHECK_EVERY_S if limit is None else limit - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("Timeout receiving Unity response")
+            if select.select([sock], [], [], min(left, CHECK_EVERY_S))[0]:
+                return
+            before, seen = seen, waiting_dialog(process_id)
+            if seen is not None and seen == before:
+                raise EditorDialogOpen(command_type, seen)
 
     def receive_full_response(self, sock, buffer_size=config.buffer_size) -> bytes:
         """Receive a complete response from Unity, handling chunked data."""
@@ -408,6 +425,9 @@ class UnityConnection:
                         self.sock.settimeout(recv_timeout)
                     try:
                         t_recv_start = time.time()
+                        process_id = (read_status_file(target_hash) or {}).get('process_id') if command_type != 'ping' else None
+                        if isinstance(process_id, int):
+                            self._wait_for_answer(self.sock, command_type, process_id, recv_timeout)
                         response_data = self.receive_full_response(self.sock)
                         logger.info("[TIMING-STDIO] receive took %.3fs command=%s len=%d", time.time() - t_recv_start, command_type, len(response_data))
                         with contextlib.suppress(Exception):
@@ -443,6 +463,8 @@ class UnityConnection:
                 finally:
                     self.sock = None
 
+                if isinstance(e, EditorDialogOpen):
+                    raise
                 if sent and isinstance(e, TimeoutError) and (deadline is None or time.monotonic() < deadline):
                     raise TimeoutError(
                         f"Unity received '{command_type}' but has not answered; it may still be running it. "

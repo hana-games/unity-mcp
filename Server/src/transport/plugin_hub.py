@@ -18,6 +18,7 @@ from starlette.websockets import WebSocket, WebSocketState
 
 from core.config import config
 from transport import target
+from transport.editor_dialog import CHECK_EVERY_S, EditorDialogOpen, waiting_dialog
 from core.constants import API_KEY_HEADER
 from models.models import MCPResponse
 from transport.plugin_registry import PluginRegistry
@@ -434,8 +435,9 @@ class PluginHub(WebSocketEndpoint):
                     future.set_exception(exc)
                 raise
             try:
-                result = await asyncio.wait_for(future, timeout=server_wait_s)
-                return result
+                return await cls._answer(future, command_type, session.process_id if session is not None else None, server_wait_s)
+            except EditorDialogOpen as exc:
+                return MCPResponse(success=False, error=str(exc)).model_dump()
             except PluginDisconnectedError as exc:
                 return MCPResponse(success=False, error=str(exc), hint="retry").model_dump()
             except asyncio.TimeoutError:
@@ -449,6 +451,19 @@ class PluginHub(WebSocketEndpoint):
         finally:
             async with lock:
                 cls._pending.pop(command_id, None)
+
+    @staticmethod
+    async def _answer(future: asyncio.Future, command_type: str, process_id: int | None, timeout: float) -> Any:
+        """The command's result, or at once the dialog that keeps the editor from giving one."""
+        limit = time.monotonic() + timeout
+        seen = None
+        while process_id and limit - time.monotonic() > CHECK_EVERY_S:
+            if (await asyncio.wait([future], timeout=CHECK_EVERY_S))[0]:
+                break
+            before, seen = seen, await asyncio.to_thread(waiting_dialog, process_id)
+            if seen is not None and seen == before:
+                raise EditorDialogOpen(command_type, seen)
+        return await asyncio.wait_for(future, timeout=max(0.0, limit - time.monotonic()))
 
     @classmethod
     async def get_sessions(cls, user_id: str | None = None) -> SessionList:
@@ -544,6 +559,8 @@ class PluginHub(WebSocketEndpoint):
         await websocket.send_json(response.model_dump())
 
         session, evicted_session_id = await registry.register(session_id, project_name, project_hash, unity_version, project_path, user_id=user_id)
+        if not config.http_remote_hosted:
+            session.process_id = payload.process_id
         # Hashes identify worktrees even if a project was renamed while offline.
         for key in list(cls._recent_disconnects):
             if key.rpartition("@")[2] == project_hash:

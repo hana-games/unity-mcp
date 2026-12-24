@@ -40,6 +40,7 @@ namespace MCPForUnity.Editor.Services.Transport.Transports
     {
         private static TcpListener listener;
         private static bool isRunning = false;
+        private static bool _reloading;
         private static readonly object lockObj = new();
         private static readonly object startStopLock = new();
         private static readonly object clientsLock = new();
@@ -153,7 +154,7 @@ namespace MCPForUnity.Editor.Services.Transport.Transports
         {
             try { mainThreadId = Thread.CurrentThread.ManagedThreadId; } catch { mainThreadId = 0; }
 
-            if (Application.isBatchMode && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("UNITY_MCP_ALLOW_BATCH")))
+            if (!EditorProcess.HostsBridge)
             {
                 return;
             }
@@ -312,6 +313,10 @@ namespace MCPForUnity.Editor.Services.Transport.Transports
 
         public static void Start()
         {
+            if (EditorProcess.IsSecondary)
+            {
+                return;
+            }
             lock (startStopLock)
             {
                 if (isRunning && listener != null)
@@ -445,6 +450,13 @@ namespace MCPForUnity.Editor.Services.Transport.Transports
             return newListener;
         }
 
+        /// <summary>Tells the clients that this editor comes back: it stays listed while its scripts reload.</summary>
+        internal static void AnnounceReload()
+        {
+            _reloading = true;
+            WriteHeartbeat(true, "reloading");
+        }
+
         public static void Stop()
         {
             Task toWait = null;
@@ -506,7 +518,7 @@ namespace MCPForUnity.Editor.Services.Transport.Transports
                     dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".unity-mcp");
                 }
                 string statusFile = Path.Combine(dir, $"unity-mcp-status-{ComputeProjectHash(Application.dataPath)}.json");
-                if (File.Exists(statusFile))
+                if (!_reloading && File.Exists(statusFile))
                 {
                     File.Delete(statusFile);
                     if (IsDebugEnabled()) McpLog.Info($"Deleted status file: {statusFile}");
@@ -1160,7 +1172,8 @@ namespace MCPForUnity.Editor.Services.Transport.Transports
                     project_name = projectName,
                     unity_version = Application.unityVersion,
                     last_heartbeat = DateTime.UtcNow.ToString("O"),
-                    project_scoped_tools = projectScopedTools
+                    project_scoped_tools = projectScopedTools,
+                    process_id = System.Diagnostics.Process.GetCurrentProcess().Id
                 };
                 File.WriteAllText(filePath, JsonConvert.SerializeObject(payload), new System.Text.UTF8Encoding(false));
             }

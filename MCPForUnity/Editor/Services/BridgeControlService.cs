@@ -79,6 +79,10 @@ namespace MCPForUnity.Editor.Services
 
         public async Task<bool> StartAsync()
         {
+            if (EditorProcess.IsSecondary)
+            {
+                return false;
+            }
             var mode = ResolvePreferredMode();
             try
             {

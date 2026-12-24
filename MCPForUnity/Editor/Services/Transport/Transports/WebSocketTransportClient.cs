@@ -712,7 +712,8 @@ namespace MCPForUnity.Editor.Services.Transport.Transports
                 ["project_name"] = _projectName,
                 ["project_hash"] = _projectHash,
                 ["unity_version"] = _unityVersion,
-                ["project_path"] = _projectPath
+                ["project_path"] = _projectPath,
+                ["process_id"] = System.Diagnostics.Process.GetCurrentProcess().Id
             };
 
             await SendJsonAsync(registerPayload, token).ConfigureAwait(false);
