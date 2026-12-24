@@ -9,6 +9,10 @@ from transport.unity_transport import send_with_unity_instance
 from transport.legacy.unity_connection import async_send_command_with_retry
 
 
+# A build takes a while to open; the editor waits for it.
+CONNECT_SECONDS = 60
+
+
 @mcp_for_unity_tool(
     group="profiling",
     description=(
@@ -57,6 +61,8 @@ async def debug_player(
         }.items() if value is not None
     }
     unity_instance = await get_unity_instance_from_context(ctx)
+    if action in ("start", "connect"):
+        params["timeout_seconds"] = CONNECT_SECONDS
     result = await send_with_unity_instance(
         async_send_command_with_retry, unity_instance, "debug_player", params
     )

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading.Tasks;
 using MCPForUnity.Editor.Helpers;
 using Newtonsoft.Json.Linq;
@@ -20,8 +22,8 @@ namespace MCPForUnity.Editor.Tools.Player
     [McpForUnityTool("debug_player", AutoRegister = false, Group = "profiling")]
     public static class DebugPlayer
     {
-        private const int EditorId = -1, DefaultLines = 50, MaxLines = 500, LongestText = 1500;
-        private const double ConnectSeconds = 8, StartSeconds = 12;
+        private const int DefaultLines = 50, MaxLines = 500, LongestText = 1500, DiscoveryPort = 54997;
+        private const double ConnectSeconds = 8, StartSeconds = 30;
         private const string StartedKey = "MCPForUnity.DebugPlayer.Started", ConnectedKey = "MCPForUnity.DebugPlayer.Connected";
         private const string Actions = "list, connect, disconnect, status, log, start, stop";
 
@@ -49,7 +51,7 @@ namespace MCPForUnity.Editor.Tools.Player
         }
 
         private static List<int> Players() => ProfilerDriver.GetAvailableProfilers()
-            .Where(id => id > 0 && ProfilerDriver.IsIdentifierConnectable(id) && !IsAnEditor(id)).ToList();
+            .Where(id => ProfiledPlayer.IsPlayer(id) && ProfilerDriver.IsIdentifierConnectable(id) && !IsAnEditor(id)).ToList();
 
         /// <summary>Other open editors answer on the same network: they belong to someone else's work.</summary>
         private static bool IsAnEditor(int id)
@@ -60,7 +62,7 @@ namespace MCPForUnity.Editor.Tools.Player
 
         private static object Row(int id) => new { id, name = ProfilerDriver.GetConnectionIdentifier(id) };
 
-        private static object Connected() => ProfilerDriver.connectedProfiler > 0 ? Row(ProfilerDriver.connectedProfiler) : null;
+        private static object Connected() => ProfiledPlayer.Any ? Row(ProfiledPlayer.Id) : null;
 
         private static object Status() => new
         {
@@ -75,7 +77,7 @@ namespace MCPForUnity.Editor.Tools.Player
         private static async Task<object> ConnectAsync(ToolParams p)
         {
             string address = p.Get("address");
-            PlayerLog.Listen();
+            Listen();
             if (!string.IsNullOrEmpty(address))
                 ProfilerDriver.DirectIPConnect(address);
             else
@@ -86,21 +88,26 @@ namespace MCPForUnity.Editor.Tools.Player
                     || (ProfilerDriver.GetConnectionIdentifier(id) ?? "").IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
                 if (found.Count != 1)
                     return new ErrorResponse(found.Count == 0
-                        ? "No such player answers. It must be a development build, running, on this network or over USB; 'address' reaches one by its IP."
+                        ? "No such player answers. It must be a development build, running, on this network or over USB; 'address' reaches one by its IP." + PortsAdvice()
                         : "Several players answer: say which with 'player'.", new { players = Players().Select(Row) });
                 ProfilerDriver.connectedProfiler = found[0];
             }
 
-            if (!await EditorWait.UntilAsync(() => ProfilerDriver.connectedProfiler > 0, ConnectSeconds))
+            if (!await EditorWait.UntilAsync(() => ProfiledPlayer.Any, ConnectSeconds))
                 return new ErrorResponse($"The player did not accept the connection within {ConnectSeconds} seconds.");
-            SessionState.SetBool(ConnectedKey, true);
             ProfilerDriver.ClearAllFrames();
             ProfilerDriver.profileEditor = false;
             ProfilerDriver.enabled = true;
             bool frames = await EditorWait.UntilAsync(() => ProfilerDriver.lastFrameIndex >= 0, ConnectSeconds);
             return new SuccessResponse(frames
                 ? "Connected: the profiler, the memory snapshots and the Frame Debugger now read this player."
-                : "Connected, but no frame arrived yet: the player may be paused in the background.", Status());
+                : "Connected, but no frame arrived yet: the player is still opening, or paused in the background.", Status());
+        }
+
+        private static void Listen()
+        {
+            SessionState.SetBool(ConnectedKey, true);
+            PlayerLog.Listen();
         }
 
         private static object Disconnect()
@@ -109,7 +116,7 @@ namespace MCPForUnity.Editor.Tools.Player
             if (FrameDebugger.enabled)
                 Profiler.FrameDebuggerOps.Disable(new JObject());
             ProfilerDriver.enabled = false;
-            ProfilerDriver.connectedProfiler = EditorId;
+            ProfilerDriver.connectedProfiler = ProfiledPlayer.Editor;
             PlayerLog.Forget();
             SessionState.EraseBool(ConnectedKey);
             return new SuccessResponse(was == null ? "No player was connected." : "Disconnected: the profiler reads this editor again.", new { was });
@@ -171,17 +178,47 @@ namespace MCPForUnity.Editor.Tools.Player
             if (Started() != null)
                 return new ErrorResponse("A build started here is still running: stop it first.");
 
+            if (!PlayerCall.IsDevelopment(DataFolder(path)))
+                return new ErrorResponse("This build cannot be debugged: make it again with manage_build and development=true.");
+
             var before = new HashSet<int>(Players());
-            using (var process = Process.Start(new ProcessStartInfo(path) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path) }))
-                SessionState.SetString(StartedKey, $"{process.Id}|{process.StartTime.ToUniversalTime().Ticks}");
             int found = 0;
-            bool answered = await EditorWait.UntilAsync(() => (found = Players().FirstOrDefault(id => !before.Contains(id))) != 0 || Started() == null, StartSeconds);
+            bool answered;
+            // From its first line: what breaks while it opens is what is looked for most.
+            PlayerLog.Clear();
+            Listen();
+            using (PlayerCall.Prepare(DataFolder(path)))
+            {
+                using (var process = Process.Start(new ProcessStartInfo(path) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path) }))
+                    SessionState.SetString(StartedKey, $"{process.Id}|{process.StartTime.ToUniversalTime().Ticks}");
+                answered = await EditorWait.UntilAsync(() => (found = Players().FirstOrDefault(id => !before.Contains(id))) != 0 || Started() == null, StartSeconds);
+            }
             if (Started() == null)
                 return new ErrorResponse("The build closed as soon as it started: read its log with action=log source=file.");
             if (!answered || found == 0)
-                return new SuccessResponse("The build started but does not answer yet: call action=connect in a moment. If it never does, it was not built with the development option.",
+                return new SuccessResponse("The build started and is still opening: it connects by itself, action=status says when.",
                     new { started_here = true });
             return await ConnectAsync(new ToolParams(new JObject { ["player"] = found.ToString() }));
+        }
+
+        /// <summary>Windows gives port ranges to virtual machines and containers: when Unity's are among them, no player is ever found.</summary>
+        private static string PortsAdvice()
+        {
+            try
+            {
+                using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp) { ExclusiveAddressUse = false })
+                    socket.Bind(new IPEndPoint(IPAddress.Any, DiscoveryPort));
+                return "";
+            }
+            catch (SocketException e) when (e.SocketErrorCode == SocketError.AccessDenied)
+            {
+                return $" This computer reserves port {DiscoveryPort}, on which Unity finds players (netsh int ipv4 show excludedportrange udp): "
+                    + "a build of this computer is reached with action=start; for a phone, that port must be freed first.";
+            }
+            catch (SocketException)
+            {
+                return "";
+            }
         }
 
         /// <summary>An agent can start what this project built, not any program of the computer.</summary>

@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 import socket
 import struct
+import time
 
 from models.models import UnityInstanceInfo
 
@@ -143,10 +144,19 @@ class PortDiscovery:
             )
             if not status_files:
                 return None
-            with status_files[0].open('r') as f:
-                return json.load(f)
+            return PortDiscovery.read_status(status_files[0])
         except Exception:
             return None
+
+    @staticmethod
+    def read_status(path: Path) -> dict:
+        """An editor's status file. The editor rewrites it twice a second: read in that instant it is empty, or held."""
+        for _ in range(4):
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, PermissionError):
+                time.sleep(0.05)
+        return json.loads(path.read_text(encoding="utf-8"))
 
     @staticmethod
     def discover_unity_port() -> int:
@@ -261,8 +271,7 @@ class PortDiscovery:
                 file_mtime = datetime.fromtimestamp(
                     status_path.stat().st_mtime)
 
-                with status_path.open('r') as f:
-                    data = json.load(f)
+                data = PortDiscovery.read_status(status_path)
 
                 # Extract hash from filename: unity-mcp-status-{hash}.json
                 filename = os.path.basename(status_file_path)

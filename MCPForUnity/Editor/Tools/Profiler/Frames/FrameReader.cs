@@ -242,7 +242,7 @@ namespace MCPForUnity.Editor.Tools.Profiler.Frames
             Wait = IsWait(view.GetItemName(item)),
         };
 
-        internal static bool IsWait(string name) => name.IndexOf("WaitFor", StringComparison.Ordinal) >= 0 || Array.IndexOf(Waits, name) >= 0;
+        internal static bool IsWait(string name) => name.IndexOf("WaitFor", StringComparison.Ordinal) >= 0 || name.IndexOf("WaitOn", StringComparison.Ordinal) >= 0 || Array.IndexOf(Waits, name) >= 0;
 
         /// <summary>What the profiler itself costs in the frame it records, such as its screenshot: nobody's to repair.</summary>
         internal static bool IsProfilers(string name) => name.StartsWith("Profiler.", StringComparison.Ordinal);

@@ -158,20 +158,20 @@ namespace MCPForUnity.Editor.Tools.Profiler
                 return changed;
             if (FrameDebugger.enabled && FrameDebuggerApi.Count > 0)
                 return null;
-            int player = Math.Max(0, ProfilerDriver.connectedProfiler);
-            if (player == 0 && EditorApplication.isPlaying && !EditorApplication.isPaused)
+            int player = ProfiledPlayer.Id;
+            if (player == ProfiledPlayer.None && EditorApplication.isPlaying && !EditorApplication.isPaused)
             {
                 EditorApplication.isPaused = true;
                 SessionState.SetBool(PausedKey, true);
             }
-            if (player == 0 && !GameView.Show())
+            if (player == ProfiledPlayer.None && !GameView.Show())
                 return "The Frame Debugger draws the Game view, and this editor has none (batch mode?).";
 
             FrameDebuggerApi.SetEnabled(true, player);
             if (await EditorWait.UntilAsync(() => FrameDebuggerApi.Count > 0, EnableSeconds, () => Draw(player)) && await SettledAsync(player))
                 return null;
             Stop();
-            return player == 0
+            return player == ProfiledPlayer.None
                 ? "The Frame Debugger saw no event: the Game view drew nothing. Is a scene with a camera open, and the editor's window visible?"
                 : "The connected player sent no event: the Frame Debugger needs a development build whose graphics API supports it.";
         }
@@ -190,13 +190,13 @@ namespace MCPForUnity.Editor.Tools.Profiler
 
         private static void Draw(int player)
         {
-            if (player == 0)
+            if (player == ProfiledPlayer.None)
                 GameView.Repaint();
         }
 
         private static void Stop()
         {
-            FrameDebuggerApi.SetEnabled(false, Math.Max(0, ProfilerDriver.connectedProfiler));
+            FrameDebuggerApi.SetEnabled(false, ProfiledPlayer.Id);
             if (!SessionState.GetBool(PausedKey, false))
                 return;
             SessionState.EraseBool(PausedKey);
@@ -208,7 +208,7 @@ namespace MCPForUnity.Editor.Tools.Profiler
             var read = new List<FrameEvent>();
             var types = FrameDebuggerApi.EventTypes();
             string[] causes = FrameDebuggerApi.BatchBreakCauses;
-            int player = Math.Max(0, ProfilerDriver.connectedProfiler);
+            int player = ProfiledPlayer.Id;
             double limit = EditorApplication.timeSinceStartup + BudgetSeconds;
             for (int index = first; index < first + count && index < FrameDebuggerApi.Count && EditorApplication.timeSinceStartup < limit; index++)
             {
@@ -269,7 +269,7 @@ namespace MCPForUnity.Editor.Tools.Profiler
                 Add("shader", Shader);
                 Add("pass", Pass);
                 Add("light_mode", Filled(Data.Text("m_PassLightMode")));
-                Add("mesh", Data.Mesh ? Data.Mesh.name : null);
+                Add("mesh", Data.Mesh && Data.Mesh.name != "<NotAvailable>" ? Data.Mesh.name : null);
                 Add("object", FrameDebuggerApi.ObjectOf(Index) is UnityEngine.Object drawn && drawn ? drawn.name : null);
                 Add("target", Target);
                 Add("target_size", Target == null ? null : Size);

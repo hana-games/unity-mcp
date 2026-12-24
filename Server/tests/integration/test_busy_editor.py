@@ -126,6 +126,13 @@ def test_an_editor_that_left_its_port_is_not_listed(tmp_path, monkeypatch):
     assert PortDiscovery.discover_all_unity_instances() == []
 
 
+def test_a_status_read_while_the_editor_rewrites_it_is_read_again(tmp_path):
+    path = tmp_path / "unity-mcp-status-aaaa1111.json"
+    path.write_text("")
+    threading.Timer(0.07, lambda: path.write_text('{"unity_port": 6400}')).start()
+    assert PortDiscovery.read_status(path) == {"unity_port": 6400}
+
+
 def test_an_editor_too_busy_to_take_a_connection_stays_listed(tmp_path, monkeypatch):
     """Windows takes seconds to refuse a free port: only a port nobody holds means the editor is gone."""
     monkeypatch.setenv("UNITY_MCP_STATUS_DIR", str(tmp_path))

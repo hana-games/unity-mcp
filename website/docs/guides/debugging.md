@@ -80,6 +80,9 @@ debug_player(action="log", source="file")                      # what a build of
 debug_player(action="disconnect")
 ```
 
+`start` makes the build call this editor, so it connects even where the network finds nothing. When a phone or another computer is never
+found on Windows, the ports Unity looks on may be reserved by virtual machines or containers: the answer says so.
+
 Always disconnect at the end: until then the profiler reads the player, not the editor. `stop` closes only the build started here.
 
 **Not possible from here**: breakpoints and stepping (attach an IDE to the build), and the pictures of a player's Frame Debugger events.

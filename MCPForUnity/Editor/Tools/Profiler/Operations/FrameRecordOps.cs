@@ -40,7 +40,7 @@ namespace MCPForUnity.Editor.Tools.Profiler
             int frames = Mathf.Clamp(p.GetInt("frames") ?? DefaultFrames, 1, MaxFrames);
             int top = Mathf.Clamp(p.GetInt("top") ?? DefaultMarkers, 1, 100);
             float budget = p.GetFloat("budget_ms") ?? 1000f / 60f;
-            bool playing = ProfilerDriver.connectedProfiler > 0 || EditorApplication.isPlaying;
+            bool playing = ProfiledPlayer.Any || EditorApplication.isPlaying;
             int first = ProfilerDriver.lastFrameIndex + 1;
             if (await RunAsync(frames) is string refusal)
                 return new ErrorResponse(refusal);
@@ -58,7 +58,7 @@ namespace MCPForUnity.Editor.Tools.Profiler
         /// <summary>Lets the profiler record this many frames and leaves it as it was; null, or why it cannot.</summary>
         internal static async Task<string> RunAsync(int frames)
         {
-            bool player = ProfilerDriver.connectedProfiler > 0, playing = player || EditorApplication.isPlaying;
+            bool player = ProfiledPlayer.Any, playing = player || EditorApplication.isPlaying;
             if (playing && !player && EditorApplication.isPaused)
                 return "Play mode is paused: no frame would be recorded.";
 
@@ -68,7 +68,10 @@ namespace MCPForUnity.Editor.Tools.Profiler
                 ProfilerDriver.profileEditor = !playing;
                 ProfilerDriver.enabled = true;
                 UProfiler.enabled = wasEnabled || !player;
-                await WaitForAsync(ProfilerDriver.lastFrameIndex + 1 + frames);
+                int before = ProfilerDriver.lastFrameIndex;
+                await WaitForAsync(before + 1 + frames);
+                if (player && ProfilerDriver.lastFrameIndex == before)
+                    return "No frame came from the connected player: it is still opening, or paused in the background.";
             }
             finally
             {

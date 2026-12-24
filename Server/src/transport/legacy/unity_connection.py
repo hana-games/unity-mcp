@@ -326,12 +326,10 @@ class UnityConnection:
                 if target_hash:
                     for status_path in status_files:
                         if status_path.stem.endswith(target_hash):
-                            with status_path.open('r') as f:
-                                return json.load(f)
+                            return PortDiscovery.read_status(status_path)
                     # Another project's status says nothing about this one.
                     return None
-                with status_files[0].open('r') as f:
-                    return json.load(f)
+                return PortDiscovery.read_status(status_files[0])
             except FileNotFoundError:
                 logger.debug(
                     "Unity status file disappeared before it could be read")

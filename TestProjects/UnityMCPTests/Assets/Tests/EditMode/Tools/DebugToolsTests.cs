@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using MCPForUnity.Editor.Helpers;
 using MCPForUnity.Editor.Helpers.Internals;
 using MCPForUnity.Editor.Tools.Player;
 using MCPForUnity.Editor.Tools.Profiler;
@@ -106,6 +107,34 @@ namespace MCPForUnityTests.Editor.Tools
             Assert.AreEqual(deepest, answer["data"].Value<string>("root"), answer.ToString());
             File.Delete(path);
         }
+
+        [Test]
+        public void ABuild_IsToldToCallThisEditor_AndItsSettingsArePutBack()
+        {
+            string folder = Path.Combine(Application.temporaryCachePath, "mcp-test-build"), settings = Path.Combine(folder, "boot.config");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(settings, "gfx-enable-gfx-jobs=1\n");
+            Assert.IsFalse(PlayerCall.IsDevelopment(folder));
+            const string built = "player-connection-mode=Listen\nplayer-connection-guid=1\nplayer-connection-ip=192.0.2.1\ngfx-enable-gfx-jobs=1\n";
+            File.WriteAllText(settings, built);
+            Assert.IsTrue(PlayerCall.IsDevelopment(folder));
+            using (var call = PlayerCall.Prepare(folder))
+            {
+                if (call == null)
+                    Assert.Ignore("This editor's number is not in its log.");
+                string[] lines = File.ReadAllLines(settings);
+                CollectionAssert.IsSubsetOf(new[] { "player-connection-mode=Connect", "player-connection-ip=127.0.0.1", "gfx-enable-gfx-jobs=1" }, lines);
+                CollectionAssert.DoesNotContain(lines, "player-connection-guid=1");
+            }
+            Assert.AreEqual(built, File.ReadAllText(settings));
+            Directory.Delete(folder, true);
+        }
+
+        [TestCase(-1187868760, true)]
+        [TestCase(1763834460, true)]
+        [TestCase(-1, false)]
+        [TestCase(0, false)]
+        public void APlayersNumber_MayBeNegative(int id, bool player) => Assert.AreEqual(player, ProfiledPlayer.IsPlayer(id));
 
         [Test]
         public void ASelector_FindsElementsLikeUss()
