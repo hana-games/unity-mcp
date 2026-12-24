@@ -59,6 +59,7 @@ async def unity_instances(ctx: Context) -> dict[str, Any]:
                     "id": f"{project}@{project_hash}",
                     "name": project,
                     "hash": project_hash,
+                    "path": session_info.path,
                     "unity_version": session_info.unity_version,
                     "connected_at": session_info.connected_at,
                     "session_id": session_id,

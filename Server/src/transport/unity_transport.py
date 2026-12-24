@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 from typing import Awaitable, Callable, TypeVar
 
+from transport import target
 from transport.plugin_hub import InstanceSelectionRequiredError, PluginHub
 from core.config import config
 from core.constants import API_KEY_HEADER
@@ -17,6 +18,19 @@ T = TypeVar("T")
 
 def _is_http_transport() -> bool:
     return config.transport_mode.lower() == "http"
+
+
+async def _open_projects(user_id: str | None) -> list[str]:
+    """Every open editor with its path: folder names alone are often the same."""
+    sessions = (await PluginHub.get_sessions(user_id=user_id)).sessions
+    return sorted(target.describe(s.project, s.hash, s.path) for s in sessions.values())
+
+
+def _describe_stdio_instance(instance_id: str) -> str:
+    from transport.legacy.unity_connection import get_unity_connection_pool
+
+    known = get_unity_connection_pool().known_instance(instance_id)
+    return target.describe(known.name, known.hash, known.path) if known else instance_id
 
 
 async def _resolve_user_id_from_request() -> str | None:
@@ -95,6 +109,7 @@ async def send_with_unity_instance(
                     data={
                         "reason": "instance_selection_required",
                         "available_instances": exc.available_instances,
+                        "projects": await _open_projects(user_id),
                     },
                 ).model_dump()
             )
@@ -110,4 +125,5 @@ async def send_with_unity_instance(
 
     if unity_instance:
         kwargs.setdefault("instance_id", unity_instance)
+        target.reached(_describe_stdio_instance(kwargs["instance_id"]))
     return await send_fn(*args, **kwargs)

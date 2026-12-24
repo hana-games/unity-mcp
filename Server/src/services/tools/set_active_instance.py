@@ -14,7 +14,11 @@ from core.config import config
 @mcp_for_unity_tool(
     unity_target=None,
     group=None,
-    description="Set the active Unity instance for this client/session. Accepts Name@hash, hash prefix, or port number (stdio only).",
+    description=(
+        "Choose the Unity editor this client session works on. Accepts Name@hash, hash prefix, or port number (stdio only). "
+        "Agents sharing one connection share this choice: once made, another project is refused unless switch=true; "
+        "an agent beside others passes unity_instance on each call instead."
+    ),
     annotations=ToolAnnotations(
         title="Set Active Instance",
         # Changes session-local routing only; touches nothing in the project.
@@ -26,7 +30,8 @@ from core.config import config
 )
 async def set_active_instance(
         ctx: Context,
-        instance: Annotated[str, "Target instance (Name@hash, hash prefix, or port number in stdio mode)"]
+        instance: Annotated[str, "Target instance (Name@hash, hash prefix, or port number in stdio mode)"],
+        switch: Annotated[bool, "Move a session that already chose another project to this one"] = False,
 ) -> dict[str, Any]:
     transport = (config.transport_mode or "stdio").lower()
 
@@ -51,17 +56,7 @@ async def set_active_instance(
                 "success": False,
                 "error": f"No Unity instance found on port {value}. Available: {available}."
             }
-        resolved_id = match.id
-        middleware = get_unity_instance_middleware()
-        await middleware.set_active_instance(ctx, resolved_id)
-        return {
-            "success": True,
-            "message": f"Active instance set to {resolved_id}",
-            "data": {
-                "instance": resolved_id,
-                "session_id": getattr(ctx, "session_id", None),
-            },
-        }
+        return await _choose(ctx, match, switch)
 
     # Discover running instances based on transport
     if transport == "http":
@@ -81,6 +76,7 @@ async def set_active_instance(
                 id=inst_id,
                 hash=hash_value,
                 name=project,
+                path=session.path,
                 session_id=session_id,
             ))
     else:
@@ -143,15 +139,32 @@ async def set_active_instance(
             "error": "Internal error: Instance resolution failed."
         }
 
-    # Store selection in middleware (session-scoped via FastMCP context state).
-    middleware = get_unity_instance_middleware()
-    await middleware.set_active_instance(ctx, resolved.id)
+    return await _choose(ctx, resolved, switch)
 
+
+async def _choose(ctx: Context, chosen: Any, switch: bool) -> dict[str, Any]:
+    middleware = get_unity_instance_middleware()
+    bound = await middleware.get_bound_instance(ctx)
+    if bound and bound != chosen.id:
+        return {"success": False, "error": f"This client's configuration ties it to {bound}; {chosen.id} is refused."}
+
+    current = await middleware.get_active_instance(ctx)
+    if current and current != chosen.id and not switch:
+        return {
+            "success": False,
+            "error": f"This session already works on {current}, chosen by you or by another agent sharing the connection. "
+                     f"Pass unity_instance='{chosen.id}' on each call to leave that choice alone, "
+                     "or call again with switch=true to move the whole session.",
+            "data": {"instance": current, "requested": chosen.id},
+        }
+
+    await middleware.set_active_instance(ctx, chosen.id)
     return {
         "success": True,
-        "message": f"Active instance set to {resolved.id}",
+        "message": f"Active instance set to {chosen.id}",
         "data": {
-            "instance": resolved.id,
+            "instance": chosen.id,
+            "path": getattr(chosen, "path", None),
             "session_id": getattr(ctx, "session_id", None),
         },
     }

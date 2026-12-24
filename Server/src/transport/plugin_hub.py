@@ -17,6 +17,7 @@ from starlette.endpoints import WebSocketEndpoint
 from starlette.websockets import WebSocket, WebSocketState
 
 from core.config import config
+from transport import target
 from core.constants import API_KEY_HEADER
 from models.models import MCPResponse
 from transport.plugin_registry import PluginRegistry
@@ -422,6 +423,9 @@ class PluginHub(WebSocketEndpoint):
                 params=params,
                 timeout=unity_timeout_s,
             )
+            session = await cls._registry.get_session(session_id) if cls._registry else None
+            if session is not None:
+                target.reached(target.describe(session.project_name, session.project_hash, session.project_path))
             try:
                 await websocket.send_json(msg.model_dump())
             except Exception as exc:
@@ -463,6 +467,7 @@ class PluginHub(WebSocketEndpoint):
                     hash=session.project_hash,
                     unity_version=session.unity_version,
                     connected_at=session.connected_at.isoformat(),
+                    path=session.project_path,
                 )
                 for session_id, session in sessions.items()
             }

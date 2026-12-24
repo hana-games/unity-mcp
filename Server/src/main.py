@@ -9,6 +9,7 @@ from services.tools import register_all_tools
 from core.telemetry import record_milestone, record_telemetry, MilestoneType, RecordType, get_package_version
 from services.resources import register_all_resources
 from transport.plugin_registry import PluginRegistry
+from transport import target as unity_target
 from transport.plugin_hub import PluginHub
 from transport.models import SessionDetails
 from services.custom_tool_service import (
@@ -483,6 +484,7 @@ def create_mcp_server(project_scoped_tools: bool) -> FastMCP:
                 if isinstance(selected, JSONResponse):
                     return selected
                 session_id, session_details = selected
+                project = unity_target.describe(session_details.project, session_details.hash, session_details.path)
 
                 # Custom tool execution - must be checked BEFORE the final PluginHub.send_command call
                 # This applies to both cases: with or without explicit unity_instance
@@ -535,11 +537,11 @@ def create_mcp_server(project_scoped_tools: bool) -> FastMCP:
                     result = await service.execute_tool(
                         project_id, tool_name, unity_instance_hint, tool_params
                     )
-                    return JSONResponse(result.model_dump())
+                    return JSONResponse({**result.model_dump(), unity_target.PROJECT_FIELD: project})
 
                 # Send command to Unity
                 result = await PluginHub.send_command(session_id, command_type, params)
-                return JSONResponse(result)
+                return JSONResponse({**result, unity_target.PROJECT_FIELD: project})
 
             except Exception as e:
                 logger.exception("CLI command error: %s", e)
@@ -556,6 +558,7 @@ def create_mcp_server(project_scoped_tools: bool) -> FastMCP:
                         "session_id": session_id,
                         "project": details.project,
                         "hash": details.hash,
+                        "path": details.path,
                         "unity_version": details.unity_version,
                         "connected_at": details.connected_at,
                     })

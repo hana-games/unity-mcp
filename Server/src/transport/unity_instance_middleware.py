@@ -8,10 +8,12 @@ from threading import RLock
 import logging
 import time
 
+from fastmcp.server.dependencies import get_http_headers
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 
 from core.config import config
 from services.registry import get_registered_tools
+from transport import target
 from transport.plugin_hub import PluginHub
 
 logger = logging.getLogger("mcp-for-unity-server")
@@ -56,6 +58,8 @@ class UnityInstanceMiddleware(Middleware):
 
     # Key used in FastMCP's session-scoped state store for the active instance.
     _ACTIVE_INSTANCE_STATE_KEY = "mcpforunity.active_instance"
+    # The project named by the client's own configuration, once found among the open editors.
+    _BOUND_INSTANCE_STATE_KEY = "mcpforunity.bound_instance"
 
     def __init__(self):
         super().__init__()
@@ -93,6 +97,28 @@ class UnityInstanceMiddleware(Middleware):
         """
         await ctx.set_state(self._ACTIVE_INSTANCE_STATE_KEY, None)
 
+    async def get_bound_instance(self, ctx) -> str | None:
+        """The editor of the project this client's configuration names, or None when it names none.
+
+        A client that sends the ``X-Unity-Project`` header works on that project only, whatever other agents
+        sharing the server do. Raises ValueError when the project is not open, or when two open ones match.
+        """
+        wanted = get_http_headers().get(target.PROJECT_HEADER.lower(), "").strip()
+        if not wanted:
+            return None
+        instances = await self._discover_instances(ctx)
+        found = [i.id for i in instances if target.matches(wanted, i.name, i.hash, getattr(i, "path", None))]
+        if len(found) == 1:
+            await ctx.set_state(self._BOUND_INSTANCE_STATE_KEY, found[0])
+            return found[0]
+        remembered = await ctx.get_state(self._BOUND_INSTANCE_STATE_KEY)
+        if not found and remembered:
+            return remembered  # reloading: the call waits for this editor, never for another
+        editors = "; ".join(target.describe(i.name, i.hash, getattr(i, "path", None)) for i in instances) or "none"
+        problem = "matches several open editors" if found else "is not open in Unity"
+        raise ValueError(
+            f"This client works on the project '{wanted}' ({target.PROJECT_HEADER}), which {problem}. Open editors: {editors}.")
+
     async def _discover_instances(self, ctx) -> list:
         """
         Return running Unity instances across both HTTP (PluginHub) and stdio transports.
@@ -119,6 +145,7 @@ class UnityInstanceMiddleware(Middleware):
                             id=f"{project}@{hash_value}",
                             hash=hash_value,
                             name=project,
+                            path=getattr(session_info, "path", None),
                         ))
             except Exception as exc:
                 if isinstance(exc, (SystemExit, KeyboardInterrupt)):
@@ -345,6 +372,12 @@ class UnityInstanceMiddleware(Middleware):
                     active_instance = await self._resolve_instance_value(raw_str, ctx)
                     logger.debug("Per-call unity_instance resolved to: %s", active_instance)
 
+        bound = await self.get_bound_instance(ctx)
+        if bound:
+            if active_instance and active_instance != bound:
+                raise ValueError(
+                    f"This client works on {bound} only ({target.PROJECT_HEADER}); the call asked for {active_instance}.")
+            active_instance = bound
         if not active_instance:
             active_instance = await self.get_active_instance(ctx)
         if not active_instance:
@@ -395,13 +428,19 @@ class UnityInstanceMiddleware(Middleware):
         await ctx.set_state("unity_instance", active_instance, serializable=False)
 
     async def on_call_tool(self, context: MiddlewareContext, call_next):
-        """Inject active Unity instance into tool context if available."""
+        """Inject active Unity instance into tool context if available, and name the project that answered."""
         await self._inject_unity_instance(context)
-        return await call_next(context)
+        reached = target.collect()
+        return target.name_project(await call_next(context), reached)
 
     async def on_read_resource(self, context: MiddlewareContext, call_next):
         """Inject active Unity instance into resource context if available."""
-        await self._inject_unity_instance(context)
+        try:
+            await self._inject_unity_instance(context)
+        except ValueError:
+            # The list of open editors is how a refused target is put right.
+            if not str(getattr(context.message, "uri", "")).startswith("mcpforunity://instances"):
+                raise
         return await call_next(context)
 
     async def on_list_tools(self, context: MiddlewareContext, call_next):

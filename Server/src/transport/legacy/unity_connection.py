@@ -556,6 +556,10 @@ class UnityConnectionPool:
             f"Found {len(instances)} Unity instances: {[inst.id for inst in instances]}")
         return instances
 
+    def known_instance(self, instance_id: str) -> UnityInstanceInfo | None:
+        """The last scan's record of an instance, without scanning again."""
+        return self._known_instances.get(instance_id)
+
     def _resolve_instance_id(self, instance_identifier: str | None, instances: list[UnityInstanceInfo]) -> UnityInstanceInfo:
         """
         Resolve an instance identifier to a specific Unity instance.
