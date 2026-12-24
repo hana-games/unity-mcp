@@ -167,6 +167,12 @@ def _recover_reset_self_pipe(loop: asyncio.AbstractEventLoop, context: dict[str,
     loop.default_exception_handler(context)
 
 
+async def _sync_tools_of(instance_ids: list[str]) -> None:
+    from services.tools import sync_tool_visibility_from_unity
+    for instance_id in instance_ids:
+        await sync_tool_visibility_from_unity(instance_id, notify=True)
+
+
 @asynccontextmanager
 async def server_lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
     """Handle server startup and shutdown."""
@@ -229,7 +235,14 @@ async def server_lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
 
                 # Try to connect to default instance
                 try:
-                    _unity_connection_pool.get_connection()
+                    own = unity_target.matching(config.unity_project, instances)
+                    if config.unity_project and len(own) != 1:
+                        raise ConnectionError(f"the project '{config.unity_project}' is not the one open")
+                    instance_id = own[0].id if own else None
+                    if instance_id is None and len(instances) > 1 and (config.transport_mode or "stdio").lower() != "http":
+                        # No editor is the default one, and each has tools of its own to list. Kept, or the task may be collected.
+                        server.sync_open_editors = asyncio.create_task(_sync_tools_of([i.id for i in instances]))
+                    _unity_connection_pool.get_connection(instance_id)
                     logger.info(
                         "Connected to default Unity instance on startup")
 
@@ -239,7 +252,7 @@ async def server_lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
                     if (config.transport_mode or "stdio").lower() != "http":
                         try:
                             from services.tools import sync_tool_visibility_from_unity
-                            sync_result = await sync_tool_visibility_from_unity(notify=False)
+                            sync_result = await sync_tool_visibility_from_unity(instance_id, notify=False)
                             if sync_result.get("synced"):
                                 logger.info(
                                     "Stdio startup: synced tool visibility from Unity — "
@@ -329,8 +342,9 @@ This server provides tools to interact with the Unity Game Engine Editor.
 
 Targeting Unity instances:
 - Use the resource mcpforunity://instances to list active Unity sessions (Name@hash).
-- When multiple instances are connected, call set_active_instance with the exact Name@hash before using tools/resources to pin routing for the whole session. The server will error if multiple are connected and no active instance is set.
-- Alternatively, pass unity_instance as a parameter on any individual tool call to route just that call (e.g. unity_instance="MyGame@abc123", unity_instance="abc" for a hash prefix, or unity_instance="6401" for a port number in stdio mode). This does not change the session default.
+- When several are open, pass unity_instance="MyGame@abc123" (the exact Name@hash) on every tool call: it routes that call alone. For a resource, add it to the address: mcpforunity://editor/state?unity_instance=MyGame@abc123.
+- set_active_instance sets one choice for the whole connection. Other agents may share that connection, so use it only when you know you are alone on it.
+- Every answer names the project it came from in unity_project: check it.
 
 Important Workflows:
 
@@ -653,6 +667,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Environment Variables:
+  UNITY_MCP_PROJECT            The only Unity project this server works on (Name@hash, hash prefix, or end of its path)
   UNITY_MCP_DEFAULT_INSTANCE   Default Unity instance to target (project name, hash, or 'Name@hash')
   UNITY_MCP_SKIP_STARTUP_CONNECT   Skip initial Unity connection attempt (set to 1/true/yes/on)
   UNITY_MCP_TELEMETRY_ENABLED   Enable telemetry (set to 1/true/yes/on)
@@ -681,6 +696,13 @@ Examples:
         metavar="INSTANCE",
         help="Default Unity instance to target (project name, hash, or 'Name@hash'). "
              "Overrides UNITY_MCP_DEFAULT_INSTANCE environment variable."
+    )
+    parser.add_argument(
+        "--unity-project",
+        type=str,
+        metavar="PROJECT",
+        help="The only Unity project this server works on: Name@hash, a hash prefix, or the end of its path "
+             "(my-game/client). Another project is refused. Overrides UNITY_MCP_PROJECT environment variable."
     )
     parser.add_argument(
         "--transport",
@@ -792,6 +814,9 @@ Examples:
         os.environ["UNITY_MCP_DEFAULT_INSTANCE"] = args.default_instance
         logger.info(
             f"Using default Unity instance from command-line: {args.default_instance}")
+
+    if args.unity_project:
+        config.unity_project = args.unity_project.strip()
 
     # Set transport mode
     config.transport_mode = args.transport or os.environ.get(

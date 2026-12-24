@@ -10,6 +10,7 @@ import time
 
 from fastmcp.server.dependencies import get_http_headers
 from fastmcp.server.middleware import Middleware, MiddlewareContext
+from pydantic import AnyUrl
 
 from core.config import config
 from services.registry import get_registered_tools
@@ -61,6 +62,9 @@ class UnityInstanceMiddleware(Middleware):
     # The project named by the client's own configuration, once found among the open editors.
     _BOUND_INSTANCE_STATE_KEY = "mcpforunity.bound_instance"
 
+    # Its own parameter names the project.
+    _NO_PROJECT_TOOLS = frozenset({"set_active_instance"})
+
     def __init__(self):
         super().__init__()
         self._metadata_lock = RLock()
@@ -100,14 +104,18 @@ class UnityInstanceMiddleware(Middleware):
     async def get_bound_instance(self, ctx) -> str | None:
         """The editor of the project this client's configuration names, or None when it names none.
 
-        A client that sends the ``X-Unity-Project`` header works on that project only, whatever other agents
-        sharing the server do. Raises ValueError when the project is not open, or when two open ones match.
+        A client that sends the ``X-Unity-Project`` header, or a server started for one project, works on that
+        project only, whatever other agents do. Raises ValueError when it is not open, or when two open ones match.
         """
-        wanted = get_http_headers().get(target.PROJECT_HEADER.lower(), "").strip()
+        header = get_http_headers().get(target.PROJECT_HEADER.lower(), "").strip()
+        wanted = header or config.unity_project
         if not wanted:
             return None
-        instances = await self._discover_instances(ctx)
-        found = [i.id for i in instances if target.matches(wanted, i.name, i.hash, getattr(i, "path", None))]
+        instances = await self._discover_instances(ctx, fresh=False)
+        found = [i.id for i in target.matching(wanted, instances)]
+        if len(found) != 1:
+            instances = await self._discover_instances(ctx)
+            found = [i.id for i in target.matching(wanted, instances)]
         if len(found) == 1:
             await ctx.set_state(self._BOUND_INSTANCE_STATE_KEY, found[0])
             return found[0]
@@ -117,11 +125,13 @@ class UnityInstanceMiddleware(Middleware):
         editors = "; ".join(target.describe(i.name, i.hash, getattr(i, "path", None)) for i in instances) or "none"
         problem = "matches several open editors" if found else "is not open in Unity"
         raise ValueError(
-            f"This client works on the project '{wanted}' ({target.PROJECT_HEADER}), which {problem}. Open editors: {editors}.")
+            f"This client works on the project '{wanted}' ({target.PROJECT_HEADER if header else target.PROJECT_VARIABLE}), which {problem}. Open editors: {editors}.")
 
-    async def _discover_instances(self, ctx) -> list:
+    async def _discover_instances(self, ctx, fresh: bool = True) -> list:
         """
         Return running Unity instances across both HTTP (PluginHub) and stdio transports.
+
+        Over stdio each editor is asked, and a busy one is slow to answer: fresh=False takes the last list, a few seconds old at most.
 
         Returns a list of objects with .id (Name@hash) and .hash attributes.
         """
@@ -156,7 +166,7 @@ class UnityInstanceMiddleware(Middleware):
             try:
                 from transport.legacy.unity_connection import get_unity_connection_pool
                 pool = get_unity_connection_pool()
-                results = pool.discover_all_instances(force_refresh=True)
+                results = pool.discover_all_instances(force_refresh=fresh)
             except Exception as exc:
                 if isinstance(exc, (SystemExit, KeyboardInterrupt)):
                     raise
@@ -178,7 +188,13 @@ class UnityInstanceMiddleware(Middleware):
         value = value.strip()
         if not value:
             raise ValueError("unity_instance value must not be empty.")
+        try:
+            return self._pick_instance(value, await self._discover_instances(ctx, fresh=False))
+        except ValueError:
+            return self._pick_instance(value, await self._discover_instances(ctx))
 
+    @staticmethod
+    def _pick_instance(value: str, instances: list) -> str:
         transport = (config.transport_mode or "stdio").lower()
 
         # Port number (stdio only) — resolve to Name@hash via status file lookup
@@ -189,7 +205,6 @@ class UnityInstanceMiddleware(Middleware):
                     "Use Name@hash or a hash prefix. Read mcpforunity://instances for available instances."
                 )
             port_int = int(value)
-            instances = await self._discover_instances(ctx)
             for inst in instances:
                 if getattr(inst, "port", None) == port_int:
                     return inst.id
@@ -201,7 +216,6 @@ class UnityInstanceMiddleware(Middleware):
                 f"No Unity instance found on port {value}. Available: {available}."
             )
 
-        instances = await self._discover_instances(ctx)
         ids = {
             getattr(inst, "id", None): inst
             for inst in instances
@@ -344,8 +358,8 @@ class UnityInstanceMiddleware(Middleware):
         from transport.unity_transport import _resolve_user_id_from_request
         return await _resolve_user_id_from_request()
 
-    async def _inject_unity_instance(self, context: MiddlewareContext) -> None:
-        """Inject active Unity instance and user_id into context if available."""
+    async def _inject_unity_instance(self, context: MiddlewareContext, wanted: str | None = None) -> None:
+        """Inject active Unity instance and user_id into context if available; wanted is the project a resource address names."""
         ctx = context.fastmcp_context
 
         # Resolve user_id from the HTTP request's API key header
@@ -363,20 +377,18 @@ class UnityInstanceMiddleware(Middleware):
         # We pop the key here so Pydantic's type_adapter.validate_python() never sees it.
         active_instance: str | None = None
         msg_args = getattr(getattr(context, "message", None), "arguments", None)
-        if isinstance(msg_args, dict) and "unity_instance" in msg_args:
-            raw = msg_args.pop("unity_instance")
-            if raw is not None:
-                raw_str = str(raw).strip()
-                if raw_str:
-                    # Raises ValueError with a user-friendly message on invalid input.
-                    active_instance = await self._resolve_instance_value(raw_str, ctx)
-                    logger.debug("Per-call unity_instance resolved to: %s", active_instance)
+        if isinstance(msg_args, dict) and target.CALL_PARAMETER in msg_args:
+            wanted = msg_args.pop(target.CALL_PARAMETER)
+        if wanted is not None and str(wanted).strip():
+            # Raises ValueError with a user-friendly message on invalid input.
+            active_instance = await self._resolve_instance_value(str(wanted), ctx)
+            logger.debug("Per-call unity_instance resolved to: %s", active_instance)
 
         bound = await self.get_bound_instance(ctx)
         if bound:
             if active_instance and active_instance != bound:
                 raise ValueError(
-                    f"This client works on {bound} only ({target.PROJECT_HEADER}); the call asked for {active_instance}.")
+                    f"This client works on {bound} only, by its configuration; the call asked for {active_instance}.")
             active_instance = bound
         if not active_instance:
             active_instance = await self.get_active_instance(ctx)
@@ -440,8 +452,11 @@ class UnityInstanceMiddleware(Middleware):
 
     async def on_read_resource(self, context: MiddlewareContext, call_next):
         """Inject active Unity instance into resource context if available."""
+        uri, wanted = target.from_uri(str(getattr(context.message, "uri", "")))
+        if wanted is not None:
+            context = context.copy(message=context.message.model_copy(update={"uri": AnyUrl(uri)}))
         try:
-            await self._inject_unity_instance(context)
+            await self._inject_unity_instance(context, wanted)
         except ValueError:
             # The list of open editors is how a refused target is put right.
             if not str(getattr(context.message, "uri", "")).startswith("mcpforunity://instances"):
@@ -461,7 +476,7 @@ class UnityInstanceMiddleware(Middleware):
                 type(exc).__name__, exc,
             )
 
-        tools = await call_next(context)
+        tools = [t if t.name in self._NO_PROJECT_TOOLS else target.declare(t) for t in await call_next(context)]
 
         tool_names_from_fastmcp = sorted(getattr(t, "name", "?") for t in tools)
         _diag.debug(

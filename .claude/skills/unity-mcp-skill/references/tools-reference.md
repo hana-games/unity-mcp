@@ -86,7 +86,8 @@ batch_execute(
 
 ### set_active_instance
 
-Route commands to a specific Unity instance (multi-instance workflows).
+Choose the Unity instance of the whole connection, for every agent on it. With several projects open, pass
+`unity_instance="ProjectName@abc123"` on each call instead: every tool takes it.
 
 ```python
 set_active_instance(

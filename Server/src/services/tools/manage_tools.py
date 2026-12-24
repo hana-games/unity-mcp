@@ -85,8 +85,8 @@ async def manage_tools(
 
     if action == "sync":
         await ctx.info("Syncing tool visibility from Unity Editor...")
-        from services.tools import sync_tool_visibility_from_unity
-        result = await sync_tool_visibility_from_unity(notify=True)
+        from services.tools import get_unity_instance_from_context, sync_tool_visibility_from_unity
+        result = await sync_tool_visibility_from_unity(await get_unity_instance_from_context(ctx), notify=True)
         if result.get("error"):
             msg = result["error"]
             if result.get("unsupported"):

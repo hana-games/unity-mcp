@@ -65,7 +65,7 @@ def _make_middleware(monkeypatch, *, transport="stdio", plugin_hub_configured=Fa
     monkeypatch.setattr(config, "http_remote_hosted", False)
 
     if pool_instances is not None:
-        async def fake_discover(ctx):
+        async def fake_discover(ctx, fresh=True):
             return pool_instances
         monkeypatch.setattr(middleware, "_discover_instances", fake_discover)
 

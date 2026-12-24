@@ -15,9 +15,8 @@ from core.config import config
     unity_target=None,
     group=None,
     description=(
-        "Choose the Unity editor this client session works on. Accepts Name@hash, hash prefix, or port number (stdio only). "
-        "Agents sharing one connection share this choice: once made, another project is refused unless switch=true; "
-        "an agent beside others passes unity_instance on each call instead."
+        "Choose the Unity editor this whole connection works on. Accepts Name@hash, hash prefix, or port number (stdio only). "
+        "Every agent sharing the connection gets this choice: with several projects open, pass unity_instance on each call instead."
     ),
     annotations=ToolAnnotations(
         title="Set Active Instance",
@@ -31,7 +30,7 @@ from core.config import config
 async def set_active_instance(
         ctx: Context,
         instance: Annotated[str, "Target instance (Name@hash, hash prefix, or port number in stdio mode)"],
-        switch: Annotated[bool, "Move a session that already chose another project to this one"] = False,
+        switch: Annotated[bool, "Move the connection from the project it already chose, for every agent on it"] = False,
 ) -> dict[str, Any]:
     transport = (config.transport_mode or "stdio").lower()
 
@@ -56,7 +55,7 @@ async def set_active_instance(
                 "success": False,
                 "error": f"No Unity instance found on port {value}. Available: {available}."
             }
-        return await _choose(ctx, match, switch)
+        return await _choose(ctx, match, switch, instances)
 
     # Discover running instances based on transport
     if transport == "http":
@@ -139,10 +138,10 @@ async def set_active_instance(
             "error": "Internal error: Instance resolution failed."
         }
 
-    return await _choose(ctx, resolved, switch)
+    return await _choose(ctx, resolved, switch, instances)
 
 
-async def _choose(ctx: Context, chosen: Any, switch: bool) -> dict[str, Any]:
+async def _choose(ctx: Context, chosen: Any, switch: bool, instances: list) -> dict[str, Any]:
     middleware = get_unity_instance_middleware()
     bound = await middleware.get_bound_instance(ctx)
     if bound and bound != chosen.id:
@@ -150,18 +149,22 @@ async def _choose(ctx: Context, chosen: Any, switch: bool) -> dict[str, Any]:
 
     current = await middleware.get_active_instance(ctx)
     if current and current != chosen.id and not switch:
+        # Told to switch, two agents on one connection would undo each other's choice all day.
+        both_open = any(inst.id == current for inst in instances)
         return {
             "success": False,
-            "error": f"This session already works on {current}, chosen by you or by another agent sharing the connection. "
-                     f"Pass unity_instance='{chosen.id}' on each call to leave that choice alone, "
-                     "or call again with switch=true to move the whole session.",
+            "error": f"This connection already works on {current}, chosen by you or by another agent sharing it. "
+                     f"Pass unity_instance='{chosen.id}' on each call: it reaches {chosen.id} and leaves that choice alone."
+                     + ("" if both_open else f" {current} is not open any more: switch=true moves the connection."),
             "data": {"instance": current, "requested": chosen.id},
         }
 
     await middleware.set_active_instance(ctx, chosen.id)
     return {
         "success": True,
-        "message": f"Active instance set to {chosen.id}",
+        "message": f"Active instance set to {chosen.id}"
+                   + (f" for every agent on this connection. Several projects are open: pass unity_instance='{chosen.id}' on each call to be sure."
+                      if len(instances) > 1 else ""),
         "data": {
             "instance": chosen.id,
             "path": getattr(chosen, "path", None),

@@ -1,7 +1,7 @@
 ---
 title: set_active_instance
 sidebar_label: set_active_instance
-description: "Choose the Unity editor this client session works on."
+description: "Choose the Unity editor this whole connection works on."
 ---
 
 # `set_active_instance`
@@ -12,14 +12,14 @@ description: "Choose the Unity editor this client session works on."
 
 ## Description
 
-Choose the Unity editor this client session works on. Accepts Name@hash, hash prefix, or port number (stdio only). Agents sharing one connection share this choice: once made, another project is refused unless switch=true; an agent beside others passes unity_instance on each call instead.
+Choose the Unity editor this whole connection works on. Accepts Name@hash, hash prefix, or port number (stdio only). Every agent sharing the connection gets this choice: with several projects open, pass unity_instance on each call instead.
 
 ## Parameters
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | `instance` | `str` | yes | Target instance (Name@hash, hash prefix, or port number in stdio mode) |
-| `switch` | `bool` | — | Move a session that already chose another project to this one |
+| `switch` | `bool` | — | Move the connection from the project it already chose, for every agent on it |
 
 ## Returns
 

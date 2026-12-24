@@ -76,9 +76,14 @@ immediately rather than left to time out. That eviction is the domain-reload rec
 
 The server checks these rules in order.
 
-**A per-call `unity_instance` argument wins.** The middleware pops it out of the tool arguments before
+**A configured project is the only one.** The header `X-Unity-Project` (HTTP) or `UNITY_MCP_PROJECT` / `--unity-project`
+(the whole server) names it. A call that asks for another is refused.
+
+**A per-call `unity_instance` argument wins.** Every listed tool declares it: the middleware adds it to the schema, because
+clients drop an argument no schema names. The middleware pops it out of the tool arguments before
 validation. FastMCP keeps the resolved
-`unity_instance` and `unity_session_id` in request-local state, including an unresolved result.
+`unity_instance` and `unity_session_id` in request-local state, including an unresolved result. A resource takes it in its
+address, `?unity_instance=Name@hash`.
 
 **Otherwise, the session pin applies.** `set_active_instance` stores a choice in session state keyed on
 `ctx.session_id`. The key must be the session and nothing else. #1023 was caused by keying on the

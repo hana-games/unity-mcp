@@ -98,7 +98,7 @@ async def test_an_agent_sharing_a_connection_cannot_move_the_others_by_accident(
     async with serving(server) as connect, connect() as shared:
         await shared.call_tool("set_active_instance", {"instance": FIRST})
         refusal = (await shared.call_tool("set_active_instance", {"instance": SECOND})).structured_content
-        assert refusal["success"] is False and FIRST in refusal["error"] and "switch=true" in refusal["error"]
+        assert refusal["success"] is False and FIRST in refusal["error"] and f"unity_instance='{SECOND}'" in refusal["error"] and "switch" not in refusal["error"]
         beside = await shared.call_tool("write", {"unity_instance": SECOND})
         assert beside.structured_content["data"]["ran_in"] == "/work/two-game/game"
         assert (await shared.call_tool("write", {})).structured_content["data"]["ran_in"] == "/work/one-game/game"
@@ -133,6 +133,14 @@ async def test_a_configured_project_that_is_doubtful_is_refused(server: FastMCP,
 
 
 @pytest.mark.asyncio
+async def test_a_server_started_for_a_closed_project_says_where_that_is_set(server: FastMCP, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "unity_project", "three-game/game")
+    async with Client(server) as client:
+        with pytest.raises(ToolError, match="UNITY_MCP_PROJECT.*is not open"):
+            await client.call_tool("write", {})
+
+
+@pytest.mark.asyncio
 async def test_a_configured_project_that_reloads_is_waited_for(server: FastMCP, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("UNITY_MCP_SESSION_RESOLVE_MAX_WAIT_S", "0")
     async with serving(server) as connect, connect(**{target.PROJECT_HEADER: "one-game/game"}) as client:
@@ -140,6 +148,11 @@ async def test_a_configured_project_that_reloads_is_waited_for(server: FastMCP, 
         await PluginHub._registry.unregister("first")
         answer = (await client.call_tool("write", {})).structured_content
     assert answer["success"] is False and "ran_in" not in json.dumps(answer)
+
+
+def test_a_projects_assets_folder_names_the_project() -> None:
+    assert target.matches("one-game/game", "game", "aaaaaaaa11111111", "/work/one-game/game/Assets")
+    assert target.matches("one-game/game/Assets", "game", "aaaaaaaa11111111", "/work/one-game/game")
 
 
 @pytest.mark.parametrize("wanted, same", [

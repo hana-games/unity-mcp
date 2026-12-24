@@ -54,11 +54,21 @@ set_active_instance(instance="a1b")         # hash prefix
 set_active_instance(instance="6401")        # port number (stdio only)
 ```
 
-A session that already chose a project is not moved to another one by accident: agents sharing one connection share this
-choice, so changing it needs `switch=true`.
+A session that already chose a project is not moved to another one by accident. While both are open, the refusal says to
+pass `unity_instance` on each call instead. Alone on the connection, `switch=true` moves it:
 
 ```
 set_active_instance(instance="OtherGame@b2c3d4e5", switch=true)
+```
+
+## Several agents on one connection
+
+Some clients start one stdio server and share it between all their chats. The active instance is then shared too, and two
+agents choosing it in turn undo each other's choice. Each agent passes `unity_instance` on every call instead: every tool
+declares it, those of other packages included, and it changes nothing for the others. For a resource, it goes in the address:
+
+```
+mcpforunity://editor/state?unity_instance=MyGame@a1b2c3d4
 ```
 
 ## Tying a client to one project
@@ -70,6 +80,14 @@ end of it (`my-game/client`). When that project is closed, a call is refused: it
 ```json
 { "mcpServers": { "unityMCP": { "type": "http", "url": "http://localhost:8080/mcp",
   "headers": { "X-Unity-Project": "my-game/client" } } } }
+```
+
+Over stdio, the server itself is started for the project, with the variable `UNITY_MCP_PROJECT` or the argument
+`--unity-project`. This suits a client that keeps one configuration per project, not one shared by several:
+
+```json
+{ "mcpServers": { "unityMCP": { "command": "uvx", "args": ["…"],
+  "env": { "UNITY_MCP_PROJECT": "my-game/client" } } } }
 ```
 
 ## Which project answered

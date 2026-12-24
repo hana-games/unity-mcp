@@ -7,6 +7,7 @@ Public-safe: no internal or other project names anywhere in this file (see AGENT
 - [ ] The package's whole EditMode suite in Unity: only the tests of the debugging tools and of the bridge were run there (23).
 - [ ] The package in a real game project, with its own tools added next to ours.
 - [ ] `debug_player` with a phone.
+- [ ] Two agents on one stdio connection with two real editors, a package's own tools included (proven with stand-in editors).
 
 ## Debugging a running game - one call answers one question
 
@@ -23,7 +24,8 @@ Public-safe: no internal or other project names anywhere in this file (see AGENT
 
 ## Several editors open
 
-- [x] A session's project cannot be moved by accident (`switch`), a client can be tied to one project (`X-Unity-Project`), every
+- [x] Every tool declares `unity_instance`, so agents sharing one connection each reach their own project. A client can be tied to
+  one project (`X-Unity-Project`, or `UNITY_MCP_PROJECT` over stdio), a session's choice is not moved by accident, every
   answer names the project it came from (`unity_project`).
 - [x] Several agents over stdio: listing the editors no longer cuts off another agent's command, a busy or reloading editor stays
   listed, and one that is slow to greet is waited for.

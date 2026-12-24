@@ -267,14 +267,13 @@ When multiple Unity Editors are running:
 
 ```python
 # 1. List instances via resource: mcpforunity://instances
-# 2. Set active instance
-set_active_instance(instance="MyProject@abc123")
-# 3. All subsequent calls route to that instance
+# 2. Name the project on every call: other agents may share your connection
+manage_scene(action="get_hierarchy", unity_instance="MyProject@abc123")
+# A resource: mcpforunity://editor/state?unity_instance=MyProject@abc123
 ```
 
-Every answer names the project it came from (`unity_project`): check it when several editors are open. Agents that share one
-connection share its instance, and moving it to another project needs `switch=True`: beside other agents, pass
-`unity_instance` on each call instead.
+Every answer names the project it came from (`unity_project`): check it. `set_active_instance` chooses for the whole connection,
+every agent on it included: use it only when you are alone on it.
 
 ## Error Recovery
 
@@ -283,7 +282,7 @@ connection share its instance, and moving it to another project needs `switch=Tr
 | Tools return "busy" | Compilation in progress | Wait, check `mcpforunity://editor/state` |
 | "stale_file" error | File changed since SHA | Re-fetch SHA with `get_sha`, retry |
 | Connection lost | Domain reload | Wait ~5s, reconnect |
-| Commands fail silently | Wrong instance | Read `unity_project` in the answer, then `set_active_instance` |
+| Commands fail silently | Wrong instance | Read `unity_project` in the answer, then pass `unity_instance` |
 | `play` is refused | Scripts do not compile | `read_console` shows the errors |
 
 ## Reference Files

@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import json
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Iterable
+from urllib.parse import parse_qsl, urlencode
 
 PROJECT_HEADER = "X-Unity-Project"
+PROJECT_VARIABLE = "UNITY_MCP_PROJECT"
 PROJECT_FIELD = "unity_project"
+CALL_PARAMETER = "unity_instance"
 
 # The call's own list: tools may answer from another task, which copies the variable but shares the list.
 _reached: ContextVar[list[str] | None] = ContextVar("unity_projects_reached", default=None)
@@ -47,8 +50,37 @@ def matches(wanted: str, name: str | None, project_hash: str | None, path: str |
     return bool(ending) and _parts(path or "")[-len(ending):] == ending
 
 
+def matching(wanted: str, editors: Iterable[Any]) -> list[Any]:
+    return [e for e in editors if matches(wanted, e.name, e.hash, getattr(e, "path", None))]
+
+
+def declare(tool: Any) -> Any:
+    """The tool as a client sees it, with the project of one call among its parameters: clients drop what a schema does not name."""
+    schema = getattr(tool, "parameters", None)
+    if schema is None:
+        return tool
+    properties = schema.get("properties") or {}
+    if CALL_PARAMETER in properties:
+        return tool
+    return tool.model_copy(update={"parameters": {**schema, "type": "object", "properties": {**properties, CALL_PARAMETER: {
+        "type": "string", "description": "Project this call is for (Name@hash). Pass it when several are open."}}}})
+
+
+def from_uri(uri: str) -> tuple[str, str | None]:
+    """A resource address without its unity_instance, and that project."""
+    address, _, query = uri.partition("?")
+    fields = parse_qsl(query, keep_blank_values=True)
+    wanted = next((value for name, value in fields if name == CALL_PARAMETER), None)
+    if wanted is None:
+        return uri, None
+    rest = urlencode([field for field in fields if field[0] != CALL_PARAMETER])
+    return f"{address}?{rest}" if rest else address, wanted
+
+
 def _parts(path: str) -> list[str]:
-    return [part for part in path.replace("\\", "/").lower().split("/") if part and part != "."]
+    """The project's folder: over stdio an editor names its Assets folder instead."""
+    parts = [part for part in path.replace("\\", "/").lower().split("/") if part and part != "."]
+    return parts[:-1] if parts[-1:] == ["assets"] else parts
 
 
 def name_project(result: Any, projects: list[str]) -> Any:

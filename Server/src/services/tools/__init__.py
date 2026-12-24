@@ -94,6 +94,12 @@ def register_all_tools(mcp: FastMCP, *, project_scoped_tools: bool = True):
         )
 
 
+def _several_projects() -> bool:
+    from core.config import config
+    from transport.legacy.unity_connection import get_unity_connection_pool
+    return not config.unity_project and len(get_unity_connection_pool().discover_all_instances()) > 1
+
+
 async def sync_tool_visibility_from_unity(
     instance_id: str | None = None,
     notify: bool = True,
@@ -167,7 +173,8 @@ async def sync_tool_visibility_from_unity(
             len(enabled_tools), len(tools),
         )
 
-        PluginHub._sync_server_tool_visibility(enabled_tools)
+        # One list serves every agent: what one project switched off is not hidden from the agents of another.
+        PluginHub._sync_server_tool_visibility(get_registered_tools() if _several_projects() else enabled_tools)
 
         # Register custom (non-built-in) tools via CustomToolService.
         # The extended get_tool_states response includes is_built_in,

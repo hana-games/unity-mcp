@@ -56,7 +56,7 @@ Essential scene, script, asset & editor tools (always on by default)
 - **[`read_console`](./core/read_console.md)** — Gets messages from or clears the Unity Editor console.
 - **[`refresh_unity`](./core/refresh_unity.md)** — Request a Unity asset database refresh and optionally a script compilation.
 - **[`script_apply_edits`](./core/script_apply_edits.md)** — Structured C# edits (methods/classes) with safer boundaries - prefer this over raw text.
-- **[`set_active_instance`](./core/set_active_instance.md)** — Choose the Unity editor this client session works on.
+- **[`set_active_instance`](./core/set_active_instance.md)** — Choose the Unity editor this whole connection works on.
 - **[`validate_script`](./core/validate_script.md)** — Validate a C# script and return diagnostics.
 
 ## `docs` &nbsp; (2 tools)
