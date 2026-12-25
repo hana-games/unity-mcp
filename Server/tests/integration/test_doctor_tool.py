@@ -20,6 +20,8 @@ async def test_it_sees_the_open_editors_and_the_groups_that_are_off(editors, tmp
     async with connection(tmp_path) as client:
         await listed(client, "package_tool")
         await client.call_tool("manage_tools", {"action": "deactivate", "group": "profiling"})
+        for path in tmp_path.glob("unity-mcp-status-*.json"):
+            path.touch()  # an open editor writes it all the time; the server may take long to start
         report = (await client.call_tool("doctor", {})).structured_content
         assert len(report["facts"]["editors"]) == 2
         assert "group='profiling'" in report["facts"]["group_profiling"] and "group_ui" not in report["facts"]
