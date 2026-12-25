@@ -2,7 +2,7 @@
 
 Public-safe: no internal or other project names anywhere in this file (see AGENTS.md).
 
-## Before 10.7.0 reaches main
+## Still to check in Unity (10.7)
 
 - [ ] The package's whole EditMode suite in Unity: only the tests of the debugging tools and of the bridge were run there (23).
 - [ ] The package in a real game project, with its own tools added next to ours.
