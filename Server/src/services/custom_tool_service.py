@@ -70,6 +70,8 @@ class CustomToolService:
         self._project_tools: dict[str, dict[str, ToolDefinitionModel]] = {}
         self._hash_to_project: dict[str, str] = {}
         self._global_tools: dict[str, ToolDefinitionModel] = {}
+        # Project hash -> tool -> why it was refused, and what to do. Written anew each time the project sends its tools.
+        self._refused: dict[str, dict[str, tuple[str, str]]] = {}
         self._register_http_routes()
 
     @classmethod
@@ -150,7 +152,7 @@ class CustomToolService:
         if definition is None:
             return MCPResponse(
                 success=False,
-                message=f"Tool '{tool_name}' not found for project {project_id}",
+                message=self._not_found(project_id, tool_name),
             )
 
         response = await send_with_unity_instance(
@@ -178,7 +180,24 @@ class CustomToolService:
         logger.info(f"Tool '{tool_name}' polled response: {result}")
         return result
 
+    def refused_tools(self) -> list[dict[str, str]]:
+        """The custom tools that projects sent and this server did not register."""
+        return [
+            {"tool": tool, "project": project, "reason": reason, "next": next_step}
+            for project, tools in self._refused.items()
+            for tool, (reason, next_step) in tools.items()
+        ]
+
     # --- Internal helpers ------------------------------------------------
+    def _not_found(self, project_id: str, tool_name: str) -> str:
+        message = f"Tool '{tool_name}' not found for project {project_id}."
+        if refusal := self._refused.get(project_id, {}).get(tool_name):
+            return f"{message} It was refused when the project sent it: {' '.join(refusal)}"
+        return f"{message} Call the doctor tool to see whether its project is connected."
+
+    def _refuse(self, project: str, tool_name: str, reason: str, next_step: str) -> None:
+        self._refused.setdefault(project, {})[tool_name] = (reason, next_step)
+
     def _is_registered(self, project_id: str, tool_name: str) -> bool:
         return tool_name in self._project_tools.get(project_id, {})
 
@@ -321,37 +340,43 @@ class CustomToolService:
     ) -> tuple[list[str], list[str]]:
         registered: list[str] = []
         replaced: list[str] = []
+        self._refused.pop(project_id, None)
         for tool in tools:
             if self._is_registered(project_id, tool.name):
                 replaced.append(tool.name)
             self._register_tool(project_id, tool)
             registered.append(tool.name)
             if not self._project_scoped_tools:
-                self._register_global_tool(tool)
+                self._register_global_tool(tool, project_id)
 
         if project_hash:
             self._hash_to_project[project_hash.lower()] = project_id
 
         return registered, replaced
 
-    def register_global_tools(self, tools: list[ToolDefinitionModel]) -> None:
+    def register_global_tools(self, tools: list[ToolDefinitionModel], project: str = "") -> None:
         # Global custom tools are always registered, even when project-scoped tools
         # are enabled. Project-scoped tools can override globals by name, but
         # disabling globals entirely would break shared tooling that projects expect.
         builtin_names = self._get_builtin_tool_names()
+        self._refused.pop(project, None)
         for tool in tools:
             if tool.name in builtin_names:
                 logger.info(
                     "Skipping global custom tool registration for built-in tool '%s'",
                     tool.name,
                 )
+                # Over HTTP a package sends its built-in tools too.
+                if tool.is_built_in is False:
+                    self._refuse(project, tool.name, "A built-in tool has the same name.",
+                                 "Give it another name in its [McpForUnityTool] attribute.")
                 continue
-            self._register_global_tool(tool)
+            self._register_global_tool(tool, project)
 
     def _get_builtin_tool_names(self) -> set[str]:
         return {tool["name"] for tool in get_registered_tools()}
 
-    def _register_global_tool(self, definition: ToolDefinitionModel) -> None:
+    def _register_global_tool(self, definition: ToolDefinitionModel, project: str) -> None:
         existing = self._global_tools.get(definition.name)
         if existing:
             if existing.model_dump() != definition.model_dump():
@@ -359,13 +384,16 @@ class CustomToolService:
                     "Custom tool '%s' already registered with a different schema; keeping existing definition.",
                     definition.name,
                 )
+                self._refuse(
+                    project, definition.name,
+                    "This server already holds a different definition of it, from another project or from before the tool changed, and keeps the first.",
+                    "If the tool changed, restart the server. If two projects differ, give both the same definition or two names.")
             return
 
-        handler = self._build_global_tool_handler(definition)
-        wrapped = log_execution(definition.name, "Tool")(handler)
-        wrapped = telemetry_tool(definition.name)(wrapped)
-
         try:
+            handler = self._build_global_tool_handler(definition)
+            wrapped = log_execution(definition.name, "Tool")(handler)
+            wrapped = telemetry_tool(definition.name)(wrapped)
             wrapped = self._mcp.tool(
                 name=definition.name,
                 description=definition.description,
@@ -376,6 +404,8 @@ class CustomToolService:
                 definition.name,
                 exc,
             )
+            self._refuse(project, definition.name, f"Its registration failed: {type(exc).__name__}: {exc}.",
+                         "Correct its name or its parameters in the project, then let Unity compile.")
             return
 
         self._global_tools[definition.name] = definition

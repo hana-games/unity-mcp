@@ -123,6 +123,16 @@ manage_tools(action="reset")                        # back to the defaults
 
 Groups: `core`, `animation`, `asset_gen`, `docs`, `probuilder`, `profiling`, `scripting_ext`, `testing`, `ui`, `vfx`. The `mcpforunity://tool-groups` resource lists the same catalog read-only. [Full parameters](https://coplaydev.github.io/unity-mcp/reference/tools/core/manage_tools)
 
+### doctor
+
+Whether the server and the editors are fine, and if not, why and what to do next. Needs no editor; reads only. No parameters; always visible (no group).
+
+```python
+doctor()  # {"ok": false, "problems": [{"id", "level", "what", "why", "next"}], "facts": {...}}
+```
+
+`ok` is false when a problem has the level `error`; a `warning` leaves it true. From a terminal: `unity-mcp doctor [--json]`. [Full parameters](https://coplaydev.github.io/unity-mcp/reference/tools/core/doctor)
+
 ### debug_request_context
 
 Diagnostics: returns the request's `client_id`, `session_id` and meta, the session's active Unity instance, and the server version. No parameters; always visible (no group).

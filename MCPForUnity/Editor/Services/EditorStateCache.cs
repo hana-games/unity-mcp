@@ -58,6 +58,7 @@ namespace MCPForUnity.Editor.Services
         private static bool _lastTrackedIsUpdating;
         private static bool _lastTrackedTestsRunning;
         private static string _lastTrackedActivityPhase;
+        private static bool _lastTrackedCompilationFailed;
 
         private static JObject _cached;
 
@@ -170,6 +171,9 @@ namespace MCPForUnity.Editor.Services
 
             [JsonProperty("is_domain_reload_pending")]
             public bool? IsDomainReloadPending { get; set; }
+
+            [JsonProperty("compilation_failed")]
+            public bool? CompilationFailed { get; set; }
 
             [JsonProperty("last_compile_started_unix_ms")]
             public long? LastCompileStartedUnixMs { get; set; }
@@ -350,6 +354,7 @@ namespace MCPForUnity.Editor.Services
             bool isPaused = EditorApplication.isPaused;
             bool isUpdating = EditorApplication.isUpdating;
             bool testsRunning = TestRunStatus.IsRunning;
+            bool compilationFailed = EditorUtility.scriptCompilationFailed;
 
             var activityPhase = "idle";
             if (testsRunning)
@@ -381,7 +386,8 @@ namespace MCPForUnity.Editor.Services
                 || _lastTrackedIsPaused != isPaused
                 || _lastTrackedIsUpdating != isUpdating
                 || _lastTrackedTestsRunning != testsRunning
-                || _lastTrackedActivityPhase != activityPhase;
+                || _lastTrackedActivityPhase != activityPhase
+                || _lastTrackedCompilationFailed != compilationFailed;
 
             if (!hasChanges)
             {
@@ -399,6 +405,7 @@ namespace MCPForUnity.Editor.Services
             _lastTrackedIsUpdating = isUpdating;
             _lastTrackedTestsRunning = testsRunning;
             _lastTrackedActivityPhase = activityPhase;
+            _lastTrackedCompilationFailed = compilationFailed;
 
             _lastUpdateTimeSinceStartup = now;
             ForceUpdate("tick");
@@ -490,6 +497,7 @@ namespace MCPForUnity.Editor.Services
                 {
                     IsCompiling = isCompiling,
                     IsDomainReloadPending = _domainReloadPending,
+                    CompilationFailed = EditorUtility.scriptCompilationFailed,
                     LastCompileStartedUnixMs = GetSessionUnixMs(CompileStartedKey),
                     LastCompileFinishedUnixMs = GetSessionUnixMs(CompileFinishedKey),
                     LastDomainReloadBeforeUnixMs = _domainReloadBeforeUnixMs,

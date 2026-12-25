@@ -599,7 +599,8 @@ class UnityConnectionPool:
         """
         if not instances:
             raise ConnectionError(
-                "No Unity Editor instances found. Please ensure Unity is running with MCP for Unity bridge."
+                "No Unity Editor instances found. Please ensure Unity is running with MCP for Unity bridge. "
+                "Call the doctor tool: it says why none answers and what to do."
             )
 
         # Use default instance if no identifier provided

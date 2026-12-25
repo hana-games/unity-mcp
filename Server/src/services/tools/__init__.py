@@ -100,6 +100,15 @@ def _several_projects() -> bool:
     return not config.unity_project and len(get_unity_connection_pool().discover_all_instances()) > 1
 
 
+def _hash_of(instance_id: str | None) -> str:
+    """The project's hash; the only open editor's when none is named."""
+    from transport.legacy.unity_connection import get_unity_connection_pool
+    if instance_id:
+        return instance_id.rpartition("@")[2]
+    instances = get_unity_connection_pool().discover_all_instances()
+    return instances[0].hash if len(instances) == 1 else ""
+
+
 async def sync_tool_visibility_from_unity(
     instance_id: str | None = None,
     notify: bool = True,
@@ -214,11 +223,12 @@ async def sync_tool_visibility_from_unity(
                                 poll_action=td.get("poll_action") or "status",
                                 max_poll_seconds=td.get("max_poll_seconds", 0),
                                 parameters=params,
+                                is_built_in=False,
                             )
                         )
 
                     service = CustomToolService.get_instance()
-                    service.register_global_tools(custom_tool_models)
+                    service.register_global_tools(custom_tool_models, _hash_of(instance_id))
                     custom_tool_count = len(custom_tool_models)
                     logger.info(
                         "Registered %d custom tool(s) from Unity via stdio sync",

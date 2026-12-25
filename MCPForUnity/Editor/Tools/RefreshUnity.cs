@@ -162,7 +162,7 @@ namespace MCPForUnity.Editor.Tools
                 resulting_state = resultingState,
                 hint = shouldWaitForReady || nothingToCompile
                     ? "Unity refresh completed; editor should be ready."
-                    : "If Unity enters compilation/domain reload, poll the mcpforunity://editor/state resource until data.advice.ready_for_tools is true."
+                    : "If Unity enters compilation/domain reload, poll the mcpforunity://editor/state resource until data.advice.ready_for_tools is true, or data.advice.blocking_reasons has compilation_failed."
             });
         }
 

@@ -50,6 +50,7 @@ The CLI mirrors the MCP tool catalog. Each command sends one or more MCP tool ca
 | Command | What it does | MCP tool(s) it calls |
 |---|---|---|
 | `unity-mcp status` | Check the server connection and list Unity instances | — (server `/health`, `/api/instances`) |
+| `unity-mcp doctor [--json]` | Say what is wrong with the server and the editors, why, and what to do next; needs neither | [`doctor`](/reference/tools/core/doctor) (same report) |
 | `unity-mcp instances` | List connected Unity instances | — (server `/api/instances`) |
 | `unity-mcp raw` | Send any tool by name with JSON params | The named tool |
 | `unity-mcp instance` | List instances, show the one this shell targets (`--instance` / `UNITY_MCP_INSTANCE`) | — (server `/api/instances`) |

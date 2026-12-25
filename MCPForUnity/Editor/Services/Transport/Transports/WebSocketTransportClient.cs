@@ -555,7 +555,8 @@ namespace MCPForUnity.Editor.Services.Transport.Transports
                     ["requires_polling"] = tool.RequiresPolling,
                     ["poll_action"] = tool.PollAction ?? "status",
                     ["max_poll_seconds"] = tool.MaxPollSeconds,
-                    ["group"] = string.IsNullOrWhiteSpace(tool.Group) ? "core" : tool.Group
+                    ["group"] = string.IsNullOrWhiteSpace(tool.Group) ? "core" : tool.Group,
+                    ["is_built_in"] = tool.IsBuiltIn
                 };
 
                 var paramsArray = new JArray();

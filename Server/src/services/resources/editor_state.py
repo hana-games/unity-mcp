@@ -50,6 +50,7 @@ class EditorStateActivity(BaseModel):
 class EditorStateCompilation(BaseModel):
     is_compiling: bool | None = None
     is_domain_reload_pending: bool | None = None
+    compilation_failed: bool | None = None  # None: the package is too old to say
     last_compile_started_unix_ms: int | None = None
     last_compile_finished_unix_ms: int | None = None
     last_domain_reload_before_unix_ms: int | None = None
@@ -203,14 +204,17 @@ def _enrich_advice_and_staleness(state_v2: dict[str, Any]) -> dict[str, Any]:
         blocking.append("asset_refresh")
     if is_stale:
         blocking.append("stale_status")
+    waiting = bool(blocking)
+    if compilation.get("compilation_failed") is True and compilation.get("is_compiling") is not True:
+        blocking.append("compilation_failed")
 
     ready_for_tools = len(blocking) == 0
 
     state_v2["advice"] = {
         "ready_for_tools": ready_for_tools,
         "blocking_reasons": blocking,
-        "recommended_retry_after_ms": 0 if ready_for_tools else 500,
-        "recommended_next_action": "none" if ready_for_tools else "retry_later",
+        "recommended_retry_after_ms": 500 if waiting else 0,
+        "recommended_next_action": "none" if ready_for_tools else "retry_later" if waiting else "read_console",
     }
     state_v2["staleness"] = {"age_ms": age_ms, "is_stale": is_stale}
     return state_v2

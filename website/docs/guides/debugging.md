@@ -8,6 +8,8 @@ description: Which call answers which question about a running game or a debug b
 
 # Debugging a Game
 
+The editor itself does not answer, or a call fails for no clear reason: call [`doctor`](/reference/tools/core/doctor). The rest of this page is about the game.
+
 Ask one question first; each of these answers it in one call, and names what to open next. Details are on request, in pages.
 
 | The question | The call |

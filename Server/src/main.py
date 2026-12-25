@@ -359,10 +359,14 @@ Reading resources (read this before using ANY resource named below):
 - Resource payloads are wrapped: the content lives under a top-level `data` object, so field paths are `data.<section>.<field>` (e.g. `data.advice.ready_for_tools`), not bare top-level fields.
 - The mcpforunity:// URI names the resource, not the server. Some clients take a separate server key on a resource read — in Codex, tools are exposed as mcp__unityMCP__* but resources/read wants server: "unityMCP". If a read fails with an unknown-server error, list resources first and use the key exactly as returned.
 
+When something fails or no editor answers:
+- Call `doctor`: it needs no editor, and says what is wrong, why, and what to do next.
+- To find why a running game is slow, heavy or does not react: `manage_profiler` (`analyze_frames`, `memory_analyze`), group `profiling`, and `debug_ui`, group `ui`. Not listed? `manage_tools(action="activate", group="profiling")`.
+
 Script Management:
 - After creating or modifying scripts (by your own tools or the `manage_script` tool) use `read_console` to check for compilation errors before proceeding
 - Only after successful compilation can new components/types be used
-- You can poll mcpforunity://editor/state and read `data.compilation.is_compiling` to check if the domain reload is complete, or `data.advice.ready_for_tools` for overall readiness
+- You can poll mcpforunity://editor/state and read `data.compilation.is_compiling` to check if the domain reload is complete, or `data.advice.ready_for_tools` for overall readiness. Stop waiting when `data.advice.blocking_reasons` has `compilation_failed`: read the errors with `read_console` and correct them
 
 Scene Setup:
 - Always include a Camera and main Light (Directional Light) in new scenes
@@ -573,10 +577,15 @@ def create_mcp_server(project_scoped_tools: bool) -> FastMCP:
                         "project": details.project,
                         "hash": details.hash,
                         "path": details.path,
+                        "process_id": details.process_id,
                         "unity_version": details.unity_version,
                         "connected_at": details.connected_at,
                     })
-                return JSONResponse({"success": True, "instances": instances})
+                return JSONResponse({
+                    "success": True,
+                    "instances": instances,
+                    "refused_tools": CustomToolService.get_instance().refused_tools(),
+                })
             except Exception as e:
                 return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 

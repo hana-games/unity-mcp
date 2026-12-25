@@ -54,6 +54,10 @@
       "description": "Delete C# scripts"
     },
     {
+      "name": "doctor",
+      "description": "Say whether the server and the Unity editors are fine, and if not, why and what to do next"
+    },
+    {
       "name": "execute_custom_tool",
       "description": "Execute custom Unity Editor tools registered by the project"
     },
