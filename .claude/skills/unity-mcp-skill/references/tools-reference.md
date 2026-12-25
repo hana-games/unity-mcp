@@ -98,7 +98,8 @@ set_active_instance(
 
 ### refresh_unity
 
-Refresh asset database and trigger script compilation.
+Import what changed on disk and compile the scripts that did. The editor reloads only when a script changed, or with
+`mode="force"`: call it once after a whole change, and leave `force` for a compile that must run again.
 
 ```python
 refresh_unity(
