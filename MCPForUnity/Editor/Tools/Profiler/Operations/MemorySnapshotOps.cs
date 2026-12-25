@@ -10,6 +10,9 @@ namespace MCPForUnity.Editor.Tools.Profiler
 {
     internal static class MemorySnapshotOps
     {
+        /// <summary>Managed objects, native objects and native allocations: with nothing asked for, Unity writes an empty file.</summary>
+        private const int Content = 1 | 2 | 4;
+
         private static readonly Type MemoryProfilerType =
             Type.GetType("Unity.Profiling.Memory.MemoryProfiler, UnityEngine.CoreModule")
             ?? Type.GetType("UnityEngine.Profiling.Memory.Experimental.MemoryProfiler, UnityEngine.CoreModule")
@@ -98,11 +101,11 @@ namespace MCPForUnity.Editor.Tools.Profiler
                 var takeMethodParams = takeMethod.GetParameters();
                 int paramCount = takeMethodParams.Length;
                 if (paramCount == 4 && takeMethodParams[3].ParameterType == captureFlagsType)
-                    takeMethod.Invoke(null, new object[] { snapshotPath, callback, null, Enum.ToObject(captureFlagsType, 0) });
+                    takeMethod.Invoke(null, new object[] { snapshotPath, callback, null, Enum.ToObject(captureFlagsType, Content) });
                 else if (paramCount == 3 && takeMethodParams[2].ParameterType == captureFlagsType)
-                    takeMethod.Invoke(null, new object[] { snapshotPath, callback, Enum.ToObject(captureFlagsType, 0) });
+                    takeMethod.Invoke(null, new object[] { snapshotPath, callback, Enum.ToObject(captureFlagsType, Content) });
                 else if (paramCount == 4 && takeMethodParams[3].ParameterType == typeof(uint))
-                    takeMethod.Invoke(null, new object[] { snapshotPath, callback, null, 0u });
+                    takeMethod.Invoke(null, new object[] { snapshotPath, callback, null, (uint)Content });
                 else if (paramCount == 2)
                     takeMethod.Invoke(null, new object[] { snapshotPath, callback });
                 else
@@ -113,10 +116,10 @@ namespace MCPForUnity.Editor.Tools.Profiler
                 return new ErrorResponse($"Failed to take snapshot: {ex.Message}");
             }
 
-            var timeout = Task.Delay(TimeSpan.FromSeconds(30));
+            var timeout = Task.Delay(TimeSpan.FromSeconds(120));
             var completed = await Task.WhenAny(tcs.Task, timeout);
             if (completed == timeout)
-                return new ErrorResponse("Snapshot timed out after 30 seconds.");
+                return new ErrorResponse("Snapshot timed out after 120 seconds.");
 
             return await tcs.Task;
         }
@@ -161,59 +164,10 @@ namespace MCPForUnity.Editor.Tools.Profiler
             });
         }
 
-        internal static object CompareSnapshots(JObject @params)
-        {
-            var p = new ToolParams(@params);
-            var pathAResult = p.GetRequired("snapshot_a");
-            if (!pathAResult.IsSuccess)
-                return new ErrorResponse(pathAResult.ErrorMessage);
-
-            var pathBResult = p.GetRequired("snapshot_b");
-            if (!pathBResult.IsSuccess)
-                return new ErrorResponse(pathBResult.ErrorMessage);
-
-            string pathA = pathAResult.Value;
-            string pathB = pathBResult.Value;
-
-            if (!File.Exists(pathA))
-                return new ErrorResponse($"Snapshot file not found: {pathA}");
-            if (!File.Exists(pathB))
-                return new ErrorResponse($"Snapshot file not found: {pathB}");
-
-            var fiA = new FileInfo(pathA);
-            var fiB = new FileInfo(pathB);
-
-            return new SuccessResponse("Snapshot comparison (file-level metadata).", new
-            {
-                snapshot_a = new
-                {
-                    path = fiA.FullName,
-                    size_bytes = fiA.Length,
-                    size_mb = Math.Round(fiA.Length / (1024.0 * 1024.0), 2),
-                    created = fiA.CreationTimeUtc.ToString("o"),
-                },
-                snapshot_b = new
-                {
-                    path = fiB.FullName,
-                    size_bytes = fiB.Length,
-                    size_mb = Math.Round(fiB.Length / (1024.0 * 1024.0), 2),
-                    created = fiB.CreationTimeUtc.ToString("o"),
-                },
-                delta = new
-                {
-                    size_delta_bytes = fiB.Length - fiA.Length,
-                    size_delta_mb = Math.Round((fiB.Length - fiA.Length) / (1024.0 * 1024.0), 2),
-                    time_delta_seconds = (fiB.CreationTimeUtc - fiA.CreationTimeUtc).TotalSeconds,
-                },
-                note = "For detailed object-level comparison, open both snapshots in the Memory Profiler window.",
-            });
-        }
-
         private static ErrorResponse PackageMissingError()
         {
             return new ErrorResponse(
-                "Package com.unity.memoryprofiler is required. "
-                + "Install via Package Manager or: manage_packages action=add_package package_id=com.unity.memoryprofiler");
+                $"Unity {Application.unityVersion} has no memory snapshot API this tool knows.");
         }
     }
 }

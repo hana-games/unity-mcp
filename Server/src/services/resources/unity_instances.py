@@ -8,6 +8,7 @@ from services.registry import mcp_for_unity_resource
 from transport.legacy.unity_connection import get_unity_connection_pool
 from transport.plugin_hub import PluginHub
 from core.config import config
+from transport import target
 
 
 @mcp_for_unity_resource(
@@ -22,7 +23,8 @@ async def unity_instances(ctx: Context) -> dict[str, Any]:
     Returns information about each instance including:
     - id: Unique identifier (ProjectName@hash)
     - name: Project name
-    - path: Full project path (stdio only)
+    - product: Name the game shows (product name of its settings)
+    - path: Full project path
     - hash: 8-character hash of project path
     - port: TCP port number (stdio only)
     - status: Current status (running, reloading, etc.) (stdio only)
@@ -59,6 +61,8 @@ async def unity_instances(ctx: Context) -> dict[str, Any]:
                     "id": f"{project}@{project_hash}",
                     "name": project,
                     "hash": project_hash,
+                    "product": target.product_name(session_info.path),
+                    "path": session_info.path,
                     "unity_version": session_info.unity_version,
                     "connected_at": session_info.connected_at,
                     "session_id": session_id,
@@ -104,7 +108,7 @@ async def unity_instances(ctx: Context) -> dict[str, Any]:
                 "success": True,
                 "transport": transport,
                 "instance_count": len(instances),
-                "instances": [inst.to_dict() for inst in instances],
+                "instances": [{**inst.to_dict(), "product": target.product_name(inst.path)} for inst in instances],
             }
 
             if duplicates:

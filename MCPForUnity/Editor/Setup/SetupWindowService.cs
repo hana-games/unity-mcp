@@ -26,7 +26,7 @@ namespace MCPForUnity.Editor.Setup
         static SetupWindowService()
         {
             // Skip in batch mode
-            if (Application.isBatchMode)
+            if (Application.isBatchMode || EditorProcess.IsSecondary)
                 return;
 
             // Show Setup Window on package import

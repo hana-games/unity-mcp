@@ -30,6 +30,10 @@ namespace MCPForUnity.Editor.Tools
         /// until exit. Both are reported as <c>compile_started = false</c>.</summary>
         private const int CompileStartGraceSeconds = 10;
 
+        /// <summary>The wait for the compile a refresh starts by itself: a tick or two after it when a script
+        /// changed, never when none did.</summary>
+        private const int RefreshCompileGraceSeconds = 3;
+
         public static async Task<object> HandleCommand(JObject @params)
         {
             string mode = @params?["mode"]?.ToString() ?? "if_dirty";
@@ -47,42 +51,35 @@ namespace MCPForUnity.Editor.Tools
             }
 
             bool refreshTriggered = false;
+            bool compileWanted = string.Equals(compile, "request", StringComparison.OrdinalIgnoreCase);
             bool compileRequested = false;
             int compileCountBefore = EditorStateCache.CompileCount;
 
             try
             {
-                // Best-effort semantics: if_dirty currently behaves like force unless future dirty signals are added.
-                bool shouldRefresh = string.Equals(mode, "force", StringComparison.OrdinalIgnoreCase)
-                                     || string.Equals(mode, "if_dirty", StringComparison.OrdinalIgnoreCase);
+                bool force = string.Equals(mode, "force", StringComparison.OrdinalIgnoreCase);
+                bool scriptsOnly = string.Equals(scope, "scripts", StringComparison.OrdinalIgnoreCase);
 
-                if (shouldRefresh)
+                // A refresh imports what changed on disk and compiles the scripts that did. For scripts alone it
+                // is the only thing that finds them, unless the caller forces the compile. ForceSynchronousImport
+                // ends the imports before returning, so nothing stalls while Unity is in the background.
+                if (!scriptsOnly || (compileWanted && !force))
                 {
-                    if (string.Equals(scope, "scripts", StringComparison.OrdinalIgnoreCase))
-                    {
-                        // For scripts, requesting compilation is usually the meaningful action.
-                        // We avoid a heavyweight full refresh by default.
-                    }
-                    else
-                    {
-                        AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
-                        refreshTriggered = true;
-                    }
+                    AssetDatabase.Refresh(force
+                        ? ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport
+                        : ImportAssetOptions.ForceSynchronousImport);
+                    refreshTriggered = true;
                 }
 
-                if (string.Equals(compile, "request", StringComparison.OrdinalIgnoreCase))
+                // An explicit request reloads the domain even when no script changed, and a second time when the
+                // refresh already compiled. So only when it is forced, or to have the errors of scripts that
+                // still do not compile told again.
+                bool compiling = EditorStateCache.CompileCount != compileCountBefore
+                                 || EditorStateCache.GetActualIsCompiling();
+                if (compileWanted && !compiling && (force || EditorUtility.scriptCompilationFailed))
                 {
                     CompilationPipeline.RequestScriptCompilation();
                     compileRequested = true;
-                }
-
-                if (string.Equals(scope, "all", StringComparison.OrdinalIgnoreCase) && !refreshTriggered)
-                {
-                    // If the caller asked for "all" and we skipped refresh above (e.g., scripts-only path),
-                    // do a lightweight refresh now. Use ForceSynchronousImport to ensure the refresh
-                    // completes before returning, preventing stalls when Unity is backgrounded.
-                    AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-                    refreshTriggered = true;
                 }
             }
             catch (Exception ex)
@@ -90,7 +87,7 @@ namespace MCPForUnity.Editor.Tools
                 return new ErrorResponse($"refresh_failed: {ex.Message}");
             }
 
-            // RequestScriptCompilation only queues; the pipeline starts on a later
+            // Both a refresh and RequestScriptCompilation only queue the compile; the pipeline starts on a later
             // editor tick. Sampling the state here therefore reported "idle" for a
             // compile that was about to run, and the caller's readiness poll — which
             // begins the moment this returns — saw a ready editor and returned
@@ -111,11 +108,12 @@ namespace MCPForUnity.Editor.Tools
             // requested, or wait_for_ready=false), so "not observed" never reads as
             // "did not start".
             bool? compileStarted = null;
-            if (compileRequested && waitForReady)
+            if (compileWanted && waitForReady)
             {
                 compileStarted = await WaitForCompilationToStartAsync(
                     compileCountBefore,
-                    TimeSpan.FromSeconds(CompileStartGraceSeconds)).ConfigureAwait(true);
+                    TimeSpan.FromSeconds(compileRequested ? CompileStartGraceSeconds : RefreshCompileGraceSeconds))
+                    .ConfigureAwait(true);
             }
 
             // Unity 6+ fix: Skip wait_for_ready when compile was requested.
@@ -124,7 +122,7 @@ namespace MCPForUnity.Editor.Tools
             // When compilation is requested, return immediately and let client poll editor_state.
             // Earlier Unity versions retain the original behavior.
 #if UNITY_6000_0_OR_NEWER
-            bool shouldWaitForReady = waitForReady && !compileRequested;
+            bool shouldWaitForReady = waitForReady && !compileWanted;
 #else
             bool shouldWaitForReady = waitForReady;
 #endif
@@ -155,13 +153,14 @@ namespace MCPForUnity.Editor.Tools
                 ? "compiling"
                 : (EditorApplication.isUpdating ? "asset_import" : "idle");
 
-            return new SuccessResponse("Refresh requested.", new
+            bool nothingToCompile = compileStarted == false && !compileRequested;
+            return new SuccessResponse(nothingToCompile ? "Refreshed: no script changed, nothing was reloaded." : "Refresh requested.", new
             {
                 refresh_triggered = refreshTriggered,
                 compile_requested = compileRequested,
                 compile_started = compileStarted,
                 resulting_state = resultingState,
-                hint = shouldWaitForReady
+                hint = shouldWaitForReady || nothingToCompile
                     ? "Unity refresh completed; editor should be ready."
                     : "If Unity enters compilation/domain reload, poll the mcpforunity://editor/state resource until data.advice.ready_for_tools is true."
             });

@@ -55,6 +55,8 @@ namespace MCPForUnity.Editor.Tools
                     {
                         if (!EditorApplication.isPlaying)
                         {
+                            if (EditorUtility.scriptCompilationFailed)
+                                return new ErrorResponse("Unity refuses to play while scripts do not compile: read_console shows the errors.");
                             EditorApplication.isPlaying = true;
                             return new SuccessResponse("Entered play mode.");
                         }

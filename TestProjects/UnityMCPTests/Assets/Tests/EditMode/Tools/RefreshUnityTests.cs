@@ -47,6 +47,28 @@ namespace MCPForUnityTests.Editor.Tools
         }
 
         [Test]
+        public void HandleCommand_NothingChanged_AsksForNoCompile()
+        {
+            if (TestRunStatus.IsRunning)
+            {
+                Assert.Ignore("the handler answers tests_running during the bridge's own run");
+            }
+            int before = EditorStateCache.CompileCount;
+
+            var result = ToJObject(RefreshUnity.HandleCommand(new JObject
+            {
+                ["scope"] = "scripts",
+                ["compile"] = "request",
+                ["wait_for_ready"] = false,
+            }).Result);
+
+            Assert.IsTrue(result.Value<bool>("success"), result.ToString());
+            Assert.IsTrue(result["data"].Value<bool>("refresh_triggered"), "a refresh is what finds the changed scripts");
+            Assert.IsFalse(result["data"].Value<bool>("compile_requested"), "a request would reload the domain for nothing");
+            Assert.AreEqual(before, EditorStateCache.CompileCount);
+        }
+
+        [Test]
         public void WaitForCompilationToStart_CounterAlreadyMoved_CompletesSynchronouslyTrue()
         {
             // A compile that began and ended inside AssetDatabase.Refresh leaves only

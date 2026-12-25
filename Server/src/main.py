@@ -9,7 +9,9 @@ from services.tools import register_all_tools
 from core.telemetry import record_milestone, record_telemetry, MilestoneType, RecordType, get_package_version
 from services.resources import register_all_resources
 from transport.plugin_registry import PluginRegistry
+from transport import target as unity_target
 from transport.plugin_hub import PluginHub
+from transport.models import SessionDetails
 from services.custom_tool_service import (
     CustomToolService,
     resolve_project_id_for_unity_instance,
@@ -165,6 +167,12 @@ def _recover_reset_self_pipe(loop: asyncio.AbstractEventLoop, context: dict[str,
     loop.default_exception_handler(context)
 
 
+async def _sync_tools_of(instance_ids: list[str]) -> None:
+    from services.tools import sync_tool_visibility_from_unity
+    for instance_id in instance_ids:
+        await sync_tool_visibility_from_unity(instance_id, notify=True)
+
+
 @asynccontextmanager
 async def server_lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
     """Handle server startup and shutdown."""
@@ -227,7 +235,14 @@ async def server_lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
 
                 # Try to connect to default instance
                 try:
-                    _unity_connection_pool.get_connection()
+                    own = unity_target.matching(config.unity_project, instances)
+                    if config.unity_project and len(own) != 1:
+                        raise ConnectionError(f"the project '{config.unity_project}' is not the one open")
+                    instance_id = own[0].id if own else None
+                    if instance_id is None and len(instances) > 1 and (config.transport_mode or "stdio").lower() != "http":
+                        # No editor is the default one, and each has tools of its own to list. Kept, or the task may be collected.
+                        server.sync_open_editors = asyncio.create_task(_sync_tools_of([i.id for i in instances]))
+                    _unity_connection_pool.get_connection(instance_id)
                     logger.info(
                         "Connected to default Unity instance on startup")
 
@@ -237,7 +252,7 @@ async def server_lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
                     if (config.transport_mode or "stdio").lower() != "http":
                         try:
                             from services.tools import sync_tool_visibility_from_unity
-                            sync_result = await sync_tool_visibility_from_unity(notify=False)
+                            sync_result = await sync_tool_visibility_from_unity(instance_id, notify=False)
                             if sync_result.get("synced"):
                                 logger.info(
                                     "Stdio startup: synced tool visibility from Unity — "
@@ -327,8 +342,9 @@ This server provides tools to interact with the Unity Game Engine Editor.
 
 Targeting Unity instances:
 - Use the resource mcpforunity://instances to list active Unity sessions (Name@hash).
-- When multiple instances are connected, call set_active_instance with the exact Name@hash before using tools/resources to pin routing for the whole session. The server will error if multiple are connected and no active instance is set.
-- Alternatively, pass unity_instance as a parameter on any individual tool call to route just that call (e.g. unity_instance="MyGame@abc123", unity_instance="abc" for a hash prefix, or unity_instance="6401" for a port number in stdio mode). This does not change the session default.
+- When several are open, pass unity_instance="MyGame@abc123" (the Name@hash, the product name, or your own folder when the project is in it) on every tool call: it routes that call alone. For a resource, add it to the address: mcpforunity://editor/state?unity_instance=MyGame@abc123.
+- set_active_instance sets one choice for the whole connection. Other agents may share that connection, so use it only when you know you are alone on it.
+- Every answer names the project it came from in unity_project: check it.
 
 Important Workflows:
 
@@ -386,13 +402,45 @@ Payload sizing & paging (important):
 """
 
 
-def _normalize_instance_token(instance_token: str | None) -> tuple[str | None, str | None]:
-    if not instance_token:
-        return None, None
-    if "@" in instance_token:
-        name_part, _, hash_part = instance_token.partition("@")
-        return (name_part or None), (hash_part or None)
-    return None, instance_token
+def _select_cli_session(
+    sessions: dict[str, SessionDetails], target: str | None,
+) -> tuple[str, SessionDetails] | JSONResponse:
+    """Resolve the CLI's snapshot once, without guessing between projects."""
+    if not sessions:
+        return JSONResponse({
+            "success": False, "error": "No Unity instances connected. Make sure Unity is running with MCP plugin."
+        }, status_code=503)
+
+    if target is not None:
+        if not isinstance(target, str) or not target.strip():
+            return JSONResponse({"success": False, "error": "Invalid Unity instance"}, status_code=400)
+        target = target.strip()
+        # A full id must never fall back to a different worktree of the same name.
+        exact = [
+            (sid, s) for sid, s in sessions.items()
+            if target in (f"{s.project}@{s.hash}", s.hash)
+        ]
+        if len(exact) == 1:
+            return exact[0]
+        by_name = [(sid, s) for sid, s in sessions.items() if target == s.project]
+        if not exact and not by_name:
+            return JSONResponse({"success": False, "error": f"Unity instance '{target}' not found"}, status_code=404)
+        if not exact and len(by_name) == 1 and "@" not in target:
+            # A worktree with the same name may be in the middle of a reload.
+            recent = PluginHub.recently_disconnected_instances(by_name[0][1].hash)
+            if not any(item.rpartition("@")[0] == target for item in recent):
+                return by_name[0]
+    elif len(sessions) == 1:
+        sid, sole = next(iter(sessions.items()))
+        if not PluginHub.recently_disconnected_instances(sole.hash):
+            return sid, sole
+
+    return JSONResponse({
+        "success": False,
+        "error": "Unity instance selection required. Use --instance Name@hash to select a connected editor.",
+        "hint": "select_instance",
+        "available_instances": sorted(f"{s.project}@{s.hash}" for s in sessions.values()),
+    }, status_code=409)
 
 
 def create_mcp_server(project_scoped_tools: bool) -> FastMCP:
@@ -446,51 +494,11 @@ def create_mcp_server(project_scoped_tools: bool) -> FastMCP:
                 if not command_type:
                     return JSONResponse({"success": False, "error": "Missing 'type' field"}, status_code=400)
 
-                # Get available sessions
-                sessions = await PluginHub.get_sessions()
-                if not sessions.sessions:
-                    return JSONResponse({
-                        "success": False,
-                        "error": "No Unity instances connected. Make sure Unity is running with MCP plugin."
-                    }, status_code=503)
-
-                # Find target session
-                session_id = None
-                session_details = None
-                instance_name, instance_hash = _normalize_instance_token(
-                    unity_instance)
-                if unity_instance:
-                    # Try to match by hash or project name
-                    for sid, details in sessions.sessions.items():
-                        if details.hash == instance_hash or details.project in (instance_name, unity_instance):
-                            session_id = sid
-                            session_details = details
-                            break
-
-                # If a specific unity_instance was requested but not found, return an error
-                # (Check done here so execute_custom_tool can also validate the instance)
-                if unity_instance and not session_id:
-                    return JSONResponse(
-                        {
-                            "success": False,
-                            "error": f"Unity instance '{unity_instance}' not found",
-                        },
-                        status_code=404,
-                    )
-
-                # If no specific unity_instance requested, use first available session
-                # (Must be done before execute_custom_tool check so all command types benefit)
-                if not session_id:
-                    try:
-                        session_id = next(iter(sessions.sessions.keys()))
-                        session_details = sessions.sessions.get(session_id)
-                    except StopIteration:
-                        # No sessions available - sessions.sessions is empty
-                        # This should not happen since we checked at line 378, but handle gracefully
-                        return JSONResponse({
-                            "success": False,
-                            "error": "No Unity instances connected. Make sure Unity is running with MCP plugin."
-                        }, status_code=503)
+                selected = _select_cli_session((await PluginHub.get_sessions()).sessions, unity_instance)
+                if isinstance(selected, JSONResponse):
+                    return selected
+                session_id, session_details = selected
+                project = unity_target.describe(session_details.project, session_details.hash, session_details.path)
 
                 # Custom tool execution - must be checked BEFORE the final PluginHub.send_command call
                 # This applies to both cases: with or without explicit unity_instance
@@ -543,11 +551,11 @@ def create_mcp_server(project_scoped_tools: bool) -> FastMCP:
                     result = await service.execute_tool(
                         project_id, tool_name, unity_instance_hint, tool_params
                     )
-                    return JSONResponse(result.model_dump())
+                    return JSONResponse({**result.model_dump(), unity_target.PROJECT_FIELD: project})
 
                 # Send command to Unity
                 result = await PluginHub.send_command(session_id, command_type, params)
-                return JSONResponse(result)
+                return JSONResponse({**result, unity_target.PROJECT_FIELD: project})
 
             except Exception as e:
                 logger.exception("CLI command error: %s", e)
@@ -564,6 +572,7 @@ def create_mcp_server(project_scoped_tools: bool) -> FastMCP:
                         "session_id": session_id,
                         "project": details.project,
                         "hash": details.hash,
+                        "path": details.path,
                         "unity_version": details.unity_version,
                         "connected_at": details.connected_at,
                     })
@@ -576,34 +585,10 @@ def create_mcp_server(project_scoped_tools: bool) -> FastMCP:
             """REST endpoint to list custom tools for the active Unity project."""
             try:
                 unity_instance = request.query_params.get("instance")
-                instance_name, instance_hash = _normalize_instance_token(
-                    unity_instance)
-
-                sessions = await PluginHub.get_sessions()
-                if not sessions.sessions:
-                    return JSONResponse({
-                        "success": False,
-                        "error": "No Unity instances connected. Make sure Unity is running with MCP plugin."
-                    }, status_code=503)
-
-                session_details = None
-                if unity_instance:
-                    # Try to match by hash or project name
-                    for _, details in sessions.sessions.items():
-                        if details.hash == instance_hash or details.project in (instance_name, unity_instance):
-                            session_details = details
-                            break
-                    if not session_details:
-                        return JSONResponse(
-                            {
-                                "success": False,
-                                "error": f"Unity instance '{unity_instance}' not found",
-                            },
-                            status_code=404,
-                        )
-                else:
-                    # No specific unity_instance requested: use first available session
-                    session_details = next(iter(sessions.sessions.values()))
+                selected = _select_cli_session((await PluginHub.get_sessions()).sessions, unity_instance)
+                if isinstance(selected, JSONResponse):
+                    return selected
+                _, session_details = selected
 
                 unity_instance_hint = unity_instance
                 if session_details and session_details.hash:
@@ -682,6 +667,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Environment Variables:
+  UNITY_MCP_PROJECT            The only Unity project this server works on (Name@hash, hash prefix, or end of its path)
   UNITY_MCP_DEFAULT_INSTANCE   Default Unity instance to target (project name, hash, or 'Name@hash')
   UNITY_MCP_SKIP_STARTUP_CONNECT   Skip initial Unity connection attempt (set to 1/true/yes/on)
   UNITY_MCP_TELEMETRY_ENABLED   Enable telemetry (set to 1/true/yes/on)
@@ -710,6 +696,13 @@ Examples:
         metavar="INSTANCE",
         help="Default Unity instance to target (project name, hash, or 'Name@hash'). "
              "Overrides UNITY_MCP_DEFAULT_INSTANCE environment variable."
+    )
+    parser.add_argument(
+        "--unity-project",
+        type=str,
+        metavar="PROJECT",
+        help="The only Unity project this server works on: Name@hash, a hash prefix, or the end of its path "
+             "(my-game/client). Another project is refused. Overrides UNITY_MCP_PROJECT environment variable."
     )
     parser.add_argument(
         "--transport",
@@ -821,6 +814,9 @@ Examples:
         os.environ["UNITY_MCP_DEFAULT_INSTANCE"] = args.default_instance
         logger.info(
             f"Using default Unity instance from command-line: {args.default_instance}")
+
+    if args.unity_project:
+        config.unity_project = args.unity_project.strip()
 
     # Set transport mode
     config.transport_mode = args.transport or os.environ.get(

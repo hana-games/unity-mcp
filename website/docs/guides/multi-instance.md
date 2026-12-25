@@ -29,6 +29,8 @@ Example: `MyGame@a1b2c3d4`.
 You can also reference an instance by:
 
 - **Hash prefix** (e.g. `a1b` if it's unambiguous)
+- **Product name** (`Star Garden`), the name the game shows
+- **Folder**: a full path around or inside the project, such as the folder you work in (`/work/star-garden`)
 - **Port number** — stdio transport only
 
 ## Discovering instances
@@ -37,7 +39,8 @@ Read the resource:
 
 > `mcpforunity://instances`
 
-It returns the list of currently connected Editors with their `Name@hash`, project path, transport, and port. Most MCP clients expose this as the `unity_instances` resource.
+It returns the list of currently connected Editors with their `Name@hash`, product name, project path, transport, and port. The
+product name and the path tell projects apart when their Unity folders share a name. Most MCP clients expose this as the `unity_instances` resource.
 
 ## Setting the active instance for the session
 
@@ -54,6 +57,50 @@ set_active_instance(instance="a1b")         # hash prefix
 set_active_instance(instance="6401")        # port number (stdio only)
 ```
 
+A session that already chose a project is not moved to another one by accident. While both are open, the refusal says to
+pass `unity_instance` on each call instead. Alone on the connection, `switch=true` moves it:
+
+```
+set_active_instance(instance="OtherGame@b2c3d4e5", switch=true)
+```
+
+## Several agents on one connection
+
+Some clients start one stdio server and share it between all their chats. The active instance is then shared too, and two
+agents choosing it in turn undo each other's choice. Each agent passes `unity_instance` on every call instead: every tool
+declares it, those of other packages included, and it changes nothing for the others. For a resource, it goes in the address:
+
+```
+mcpforunity://editor/state?unity_instance=MyGame@a1b2c3d4
+```
+
+## Tying a client to one project
+
+Over HTTP, a client whose configuration sends the header `X-Unity-Project` works on that project only, whatever other
+clients of the server do. The value is `Name@hash`, a hash prefix of six characters or more, or the project's path or the
+end of it (`my-game/client`). When that project is closed, a call is refused: it never goes to another editor.
+
+```json
+{ "mcpServers": { "unityMCP": { "type": "http", "url": "http://localhost:8080/mcp",
+  "headers": { "X-Unity-Project": "my-game/client" } } } }
+```
+
+Over stdio, the server itself is started for the project, with the variable `UNITY_MCP_PROJECT` or the argument
+`--unity-project`. This suits a client that keeps one configuration per project, not one shared by several:
+
+```json
+{ "mcpServers": { "unityMCP": { "command": "uvx", "args": ["…"],
+  "env": { "UNITY_MCP_PROJECT": "my-game/client" } } } }
+```
+
+## Which project answered
+
+Every answer carries `unity_project`, the editor the call really reached, with its product name and path:
+`game@a1b2c3d4 [Star Garden] (/work/star-garden/game)`.
+
+When that editor is closed or restarting, the call waits a moment, then says so. It is never sent to another editor, even
+one that took over the port.
+
 ## Routing a single call without changing the session default
 
 Pass `unity_instance` on the individual tool call:
@@ -64,12 +111,22 @@ manage_scene(action="get_hierarchy", unity_instance="MyGame@a1b2c3d4")
 
 This is useful for comparing two projects in the same prompt — e.g., "Read the same script from both projects and tell me what differs."
 
-The server accepts the same value formats as `set_active_instance`: `Name@hash`, hash prefix, or (stdio) port number.
+The server accepts the same value formats as `set_active_instance`: `Name@hash`, hash prefix, product name, folder, or (stdio) port number. A value that names several open projects is refused.
 
 ## What happens with no active instance
 
-- **One Unity Editor connected** → it's used automatically.
-- **Multiple Editors connected and no active set** → the server errors with the available instance list. Call `set_active_instance` and retry.
+A single local Editor can serve one call automatically. Only `set_active_instance` stores a
+session default. When several Editors are connected, choose one explicitly.
+
+If one of several Editors disconnects from the local HTTP server, the remaining Editor
+could belong to another project. For the next 10 minutes, or until the disconnected
+project reconnects, the server asks you to choose. Read `mcpforunity://instances` and pass
+the full `unity_instance` for one call, or use `set_active_instance` for the session.
+In the CLI, run `unity-mcp instance list` and pass `--instance MyGame@a1b2c3d4` before
+the command. Closing a lone Editor and opening another does not start this waiting period.
+
+Hosted HTTP always requires an explicit selection. Concurrent calls can each pass a
+different `unity_instance` without changing the session default.
 
 ## HTTP vs stdio differences
 

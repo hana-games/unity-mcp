@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from .test_helpers import DummyContext
+import transport.unity_transport  # noqa: F401 - loaded before the stand-in hub takes its place
 from core.config import config
 
 
@@ -36,6 +37,7 @@ def _make_middleware(monkeypatch, *, transport="stdio", plugin_hub_configured=Fa
     pool_instances: list of SimpleNamespace(id=..., hash=...)
     """
     plugin_hub_mod = types.ModuleType("transport.plugin_hub")
+    plugin_hub_mod.NoUnitySessionError = RuntimeError
 
     _sessions = sessions or {}
     _configured = plugin_hub_configured
@@ -64,7 +66,7 @@ def _make_middleware(monkeypatch, *, transport="stdio", plugin_hub_configured=Fa
     monkeypatch.setattr(config, "http_remote_hosted", False)
 
     if pool_instances is not None:
-        async def fake_discover(ctx):
+        async def fake_discover(ctx, fresh=True):
             return pool_instances
         monkeypatch.setattr(middleware, "_discover_instances", fake_discover)
 
@@ -152,6 +154,27 @@ async def test_inline_does_not_persist_to_session(monkeypatch):
     await mw._inject_unity_instance(mw_ctx2)
     assert await ctx.get_state("unity_instance") == "ProjA@aaa111"
 
+
+@pytest.mark.asyncio
+async def test_inline_does_not_leak_without_active_instance(monkeypatch):
+    """With several editors and no session pin, a later call without unity_instance must not reuse the earlier one."""
+    instances = [
+        SimpleNamespace(id="ProjA@aaa111", hash="aaa111"),
+        SimpleNamespace(id="ProjB@bbb222", hash="bbb222"),
+    ]
+    mw = _make_middleware(monkeypatch, pool_instances=instances)
+
+    async def no_autoselect(ctx):
+        return None
+    monkeypatch.setattr(mw, "_maybe_autoselect_instance", no_autoselect)
+
+    ctx = DummyContext()
+    ctx.client_id = "client-1"
+    await mw._inject_unity_instance(DummyMiddlewareContext(ctx, arguments={"unity_instance": "bbb222"}))
+    assert await ctx.get_state("unity_instance") == "ProjB@bbb222"
+
+    await mw._inject_unity_instance(DummyMiddlewareContext(ctx, arguments={}))
+    assert await ctx.get_state("unity_instance") is None
 
 @pytest.mark.asyncio
 async def test_inline_overrides_session_persisted_instance(monkeypatch):

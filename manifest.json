@@ -1,7 +1,7 @@
 {
   "manifest_version": "0.3",
   "name": "Unity MCP",
-  "version": "10.6.0",
+  "version": "10.7.0",
   "description": "AI-powered Unity Editor automation via MCP - manage GameObjects, scripts, materials, scenes, prefabs, VFX, and run tests",
   "author": {
     "name": "Coplay",
@@ -56,6 +56,14 @@
     {
       "name": "execute_custom_tool",
       "description": "Execute custom Unity Editor tools registered by the project"
+    },
+    {
+      "name": "debug_player",
+      "description": "Debug a development build outside the editor: list, connect, start, read its log and exceptions (group: profiling)"
+    },
+    {
+      "name": "debug_ui",
+      "description": "UI Toolkit debugger on the live game: tree, matching styles with file and line, why an element gets no press, the layout's boxes and overlaps, one part alone (group: ui)"
     },
     {
       "name": "execute_code",
@@ -155,7 +163,7 @@
     },
     {
       "name": "manage_profiler",
-      "description": "Unity Profiler session control, counter reads, memory snapshots, and Frame Debugger (group: profiling)"
+      "description": "Find why a game is slow or heavy: profiler frames and captures, memory snapshots, Frame Debugger (group: profiling)"
     },
     {
       "name": "manage_scene",
@@ -196,6 +204,10 @@
     {
       "name": "manage_vfx",
       "description": "Manage Visual Effects, particle systems, and trails"
+    },
+    {
+      "name": "project_audit",
+      "description": "Unity's Project Auditor: issues by rule with file and line, and what is new (group: profiling)"
     },
     {
       "name": "read_console",

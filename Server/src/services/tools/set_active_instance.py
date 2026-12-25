@@ -9,12 +9,17 @@ from transport.legacy.unity_connection import get_unity_connection_pool
 from transport.unity_instance_middleware import get_unity_instance_middleware
 from transport.plugin_hub import PluginHub
 from core.config import config
+from transport import target
 
 
 @mcp_for_unity_tool(
     unity_target=None,
     group=None,
-    description="Set the active Unity instance for this client/session. Accepts Name@hash, hash prefix, or port number (stdio only).",
+    description=(
+        "Choose the Unity editor this whole connection works on. Accepts Name@hash, a hash prefix, the product name, "
+        "your own folder when the project is in it, or a port number (stdio only). "
+        "Every agent sharing the connection gets this choice: with several projects open, pass unity_instance on each call instead."
+    ),
     annotations=ToolAnnotations(
         title="Set Active Instance",
         # Changes session-local routing only; touches nothing in the project.
@@ -26,7 +31,8 @@ from core.config import config
 )
 async def set_active_instance(
         ctx: Context,
-        instance: Annotated[str, "Target instance (Name@hash, hash prefix, or port number in stdio mode)"]
+        instance: Annotated[str, "Target project: Name@hash, hash prefix, product name, a folder around or inside it, or port number (stdio)"],
+        switch: Annotated[bool, "Move the connection from the project it already chose, for every agent on it"] = False,
 ) -> dict[str, Any]:
     transport = (config.transport_mode or "stdio").lower()
 
@@ -42,7 +48,10 @@ async def set_active_instance(
         port_int = int(value)
         pool = get_unity_connection_pool()
         instances = pool.discover_all_instances(force_refresh=True)
-        match = next((inst for inst in instances if getattr(inst, "port", None) == port_int), None)
+        try:
+            match = next((inst for inst in instances if getattr(inst, "port", None) == port_int), None) or target.pick(value, instances)
+        except ValueError as several:
+            return {"success": False, "error": str(several)}
         if match is None:
             available = ", ".join(
                 f"{inst.id} (port {getattr(inst, 'port', '?')})" for inst in instances
@@ -51,17 +60,7 @@ async def set_active_instance(
                 "success": False,
                 "error": f"No Unity instance found on port {value}. Available: {available}."
             }
-        resolved_id = match.id
-        middleware = get_unity_instance_middleware()
-        await middleware.set_active_instance(ctx, resolved_id)
-        return {
-            "success": True,
-            "message": f"Active instance set to {resolved_id}",
-            "data": {
-                "instance": resolved_id,
-                "session_id": getattr(ctx, "session_id", None),
-            },
-        }
+        return await _choose(ctx, match, switch, instances)
 
     # Discover running instances based on transport
     if transport == "http":
@@ -81,6 +80,7 @@ async def set_active_instance(
                 id=inst_id,
                 hash=hash_value,
                 name=project,
+                path=session.path,
                 session_id=session_id,
             ))
     else:
@@ -120,9 +120,15 @@ async def set_active_instance(
             if inst_hash and inst_hash.lower().startswith(lookup):
                 matches.append(inst)
         if not matches:
+            try:
+                named = target.pick(value, instances)
+            except ValueError as several:
+                return {"success": False, "error": str(several)}
+            matches = [named] if named else []
+        if not matches:
             return {
                 "success": False,
-                "error": f"Instance hash '{value}' does not match any running Unity editors. "
+                "error": f"'{value}' is no hash, product name or folder of any running Unity editors. "
                 "Use mcpforunity://instances to confirm the available hashes."
             }
         if len(matches) > 1:
@@ -143,15 +149,37 @@ async def set_active_instance(
             "error": "Internal error: Instance resolution failed."
         }
 
-    # Store selection in middleware (session-scoped via FastMCP context state).
-    middleware = get_unity_instance_middleware()
-    await middleware.set_active_instance(ctx, resolved.id)
+    return await _choose(ctx, resolved, switch, instances)
 
+
+async def _choose(ctx: Context, chosen: Any, switch: bool, instances: list) -> dict[str, Any]:
+    middleware = get_unity_instance_middleware()
+    bound = await middleware.get_bound_instance(ctx)
+    if bound and bound != chosen.id:
+        return {"success": False, "error": f"This client's configuration ties it to {bound}; {chosen.id} is refused."}
+
+    current = await middleware.get_active_instance(ctx)
+    if current and current != chosen.id and not switch:
+        # Told to switch, two agents on one connection would undo each other's choice all day.
+        both_open = any(inst.id == current for inst in instances)
+        return {
+            "success": False,
+            "error": f"This connection already works on {current}, chosen by you or by another agent sharing it. "
+                     f"Pass unity_instance='{chosen.id}' on each call: it reaches {chosen.id} and leaves that choice alone."
+                     + ("" if both_open else f" {current} is not open any more: switch=true moves the connection."),
+            "data": {"instance": current, "requested": chosen.id},
+        }
+
+    await middleware.set_active_instance(ctx, chosen.id)
     return {
         "success": True,
-        "message": f"Active instance set to {resolved.id}",
+        "message": f"Active instance set to {chosen.id}"
+                   + (f" for every agent on this connection. Several projects are open: pass unity_instance='{chosen.id}' on each call to be sure."
+                      if len(instances) > 1 else ""),
         "data": {
-            "instance": resolved.id,
+            "instance": chosen.id,
+            "product": target.product_name(getattr(chosen, "path", None)),
+            "path": getattr(chosen, "path", None),
             "session_id": getattr(ctx, "session_id", None),
         },
     }

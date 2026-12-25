@@ -575,7 +575,7 @@ Assets/Prefabs/Player.prefab → Assets%2FPrefabs%2FPlayer.prefab
 }
 ```
 
-**Use with:** `set_active_instance(instance="MyProject@abc123")`
+**Use with:** `unity_instance="MyProject@abc123"` on any tool, or `?unity_instance=MyProject@abc123` after any resource address
 
 ---
 

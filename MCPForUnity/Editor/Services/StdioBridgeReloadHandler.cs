@@ -30,6 +30,8 @@ namespace MCPForUnity.Editor.Services
 
         static StdioBridgeReloadHandler()
         {
+            if (EditorProcess.IsSecondary)
+                return;
             AssemblyReloadEvents.beforeAssemblyReload += OnBeforeAssemblyReload;
             AssemblyReloadEvents.afterAssemblyReload += OnAfterAssemblyReload;
             EditorApplication.quitting += CancelRetries;
@@ -58,11 +60,17 @@ namespace MCPForUnity.Editor.Services
 
                 if (shouldResume)
                 {
-                    EditorPrefs.SetBool(EditorPrefKeys.ResumeStdioAfterReload, true);
+                    SessionState.SetBool(EditorPrefKeys.ResumeStdioAfterReload, true);
                 }
                 else
                 {
-                    EditorPrefs.DeleteKey(EditorPrefKeys.ResumeStdioAfterReload);
+                    SessionState.EraseBool(EditorPrefKeys.ResumeStdioAfterReload);
+                }
+
+                // Before the stop, which takes a moment: a client that looks meanwhile must not think we vanished.
+                if (shouldResume)
+                {
+                    StdioBridgeHost.AnnounceReload();
                 }
 
                 if (isRunning)
@@ -74,12 +82,6 @@ namespace MCPForUnity.Editor.Services
 
                     // Legacy safety: stdio may have been started outside TransportManager state.
                     try { StdioBridgeHost.Stop(); } catch { }
-                }
-
-                if (shouldResume)
-                {
-                    // Write reloading status so clients don't think we vanished.
-                    StdioBridgeHost.WriteHeartbeat(true, "reloading");
                 }
             }
             catch (Exception ex)
@@ -93,14 +95,14 @@ namespace MCPForUnity.Editor.Services
             bool resume = false;
             try
             {
-                bool resumeFlag = EditorPrefs.GetBool(EditorPrefKeys.ResumeStdioAfterReload, false);
+                bool resumeFlag = SessionState.GetBool(EditorPrefKeys.ResumeStdioAfterReload, false);
                 bool useHttp = EditorConfigurationCache.Instance.UseHttpTransport;
                 resume = resumeFlag && !useHttp;
 
                 // If we're not going to resume, clear the flag immediately to avoid stuck "Resuming..." state
                 if (!resume)
                 {
-                    EditorPrefs.DeleteKey(EditorPrefKeys.ResumeStdioAfterReload);
+                    SessionState.EraseBool(EditorPrefKeys.ResumeStdioAfterReload);
                 }
             }
             catch (Exception ex)
@@ -157,7 +159,7 @@ namespace MCPForUnity.Editor.Services
                 // Abort retries if the user switched transports while we were waiting.
                 if (EditorConfigurationCache.Instance.UseHttpTransport)
                 {
-                    try { EditorPrefs.DeleteKey(EditorPrefKeys.ResumeStdioAfterReload); } catch { }
+                    try { SessionState.EraseBool(EditorPrefKeys.ResumeStdioAfterReload); } catch { }
                     return;
                 }
 
@@ -167,7 +169,7 @@ namespace MCPForUnity.Editor.Services
                     if (started)
                     {
                         McpLog.Debug($"[Stdio Reload] Resume succeeded on attempt {attempt}");
-                        try { EditorPrefs.DeleteKey(EditorPrefKeys.ResumeStdioAfterReload); } catch { }
+                        try { SessionState.EraseBool(EditorPrefKeys.ResumeStdioAfterReload); } catch { }
                         MCPForUnityEditorWindow.RequestHealthVerification();
                         return;
                     }
@@ -183,7 +185,7 @@ namespace MCPForUnity.Editor.Services
                 }
             }
 
-            try { EditorPrefs.DeleteKey(EditorPrefKeys.ResumeStdioAfterReload); } catch { }
+            try { SessionState.EraseBool(EditorPrefKeys.ResumeStdioAfterReload); } catch { }
 
             // Clear the stale "reloading" heartbeat so clients stop seeing reloading=true.
             // The bridge isn't running, so clients will get connection-refused (recoverable)

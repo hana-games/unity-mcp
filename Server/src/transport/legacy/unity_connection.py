@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from transport.legacy.port_discovery import PortDiscovery
 import random
+import select
 import socket
 import struct
 import threading
@@ -15,7 +16,8 @@ import time
 from typing import Any
 
 from models.models import MCPResponse, UnityInstanceInfo
-from transport.legacy.stdio_port_registry import stdio_port_registry
+from transport.editor_dialog import CHECK_EVERY_S, EditorDialogOpen, waiting_dialog
+from transport.legacy.stdio_port_registry import EditorGoneError, stdio_port_registry
 
 
 logger = logging.getLogger("mcp-for-unity-server")
@@ -58,6 +60,10 @@ class UnityConnection:
             if self.sock:
                 return True
             try:
+                own = (self.instance_id or "").rpartition("@")[2]
+                holder = PortDiscovery.project_on(self.port) if own else None
+                if holder and holder != own:
+                    raise ConnectionError(f"port {self.port} is now the one of another project ({holder})")
                 # Bounded connect to avoid indefinite blocking
                 if connect_timeout is None:
                     connect_timeout = float(
@@ -169,6 +175,21 @@ class UnityConnection:
                     "Connection closed before reading expected bytes")
             data.extend(chunk)
         return bytes(data)
+
+    @staticmethod
+    def _wait_for_answer(sock: socket.socket, command_type: str, process_id: int, timeout: float | None) -> None:
+        """Until the answer starts to arrive, watch for a dialog: with one open it never would."""
+        limit = None if timeout is None else time.monotonic() + timeout
+        seen = None
+        while True:
+            left = CHECK_EVERY_S if limit is None else limit - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("Timeout receiving Unity response")
+            if select.select([sock], [], [], min(left, CHECK_EVERY_S))[0]:
+                return
+            before, seen = seen, waiting_dialog(process_id)
+            if seen is not None and seen == before:
+                raise EditorDialogOpen(command_type, seen)
 
     def receive_full_response(self, sock, buffer_size=config.buffer_size) -> bytes:
         """Receive a complete response from Unity, handling chunked data."""
@@ -298,7 +319,7 @@ class UnityConnection:
 
         def read_status_file(target_hash: str | None = None) -> dict | None:
             try:
-                base_path = Path.home().joinpath('.unity-mcp')
+                base_path = PortDiscovery.get_registry_dir()
                 status_files = sorted(
                     base_path.glob('unity-mcp-status-*.json'),
                     key=lambda p: p.stat().st_mtime,
@@ -309,11 +330,10 @@ class UnityConnection:
                 if target_hash:
                     for status_path in status_files:
                         if status_path.stem.endswith(target_hash):
-                            with status_path.open('r') as f:
-                                return json.load(f)
-                # Fallback: return most recent regardless of hash
-                with status_files[0].open('r') as f:
-                    return json.load(f)
+                            return PortDiscovery.read_status(status_path)
+                    # Another project's status says nothing about this one.
+                    return None
+                return PortDiscovery.read_status(status_files[0])
             except FileNotFoundError:
                 logger.debug(
                     "Unity status file disappeared before it could be read")
@@ -351,6 +371,7 @@ class UnityConnection:
         except Exception as exc:
             logger.debug(f"Preflight status check failed: {exc}")
 
+        gone: EditorGoneError | None = None
         for attempt in range(attempts + 1):
             if deadline is not None and time.monotonic() >= deadline:
                 logger.warning(
@@ -359,11 +380,14 @@ class UnityConnection:
                 raise TimeoutError(
                     f"Command '{command_type}' exceeded total deadline of "
                     f"{total_timeout:.1f}s (connection wedged or Unity unresponsive)")
+            sent = answered = False
             try:
                 # Discard stale sockets left over from a previous domain reload
                 # so we reconnect instead of writing to a dead connection.
                 self._ensure_live_connection()
                 # Ensure connected (handshake occurs within connect())
+                if gone is not None:
+                    raise gone
                 t_conn_start = time.time()
                 if not self.sock and not self.connect(self._cap_to_deadline(config.connection_timeout, deadline)):
                     raise ConnectionError("Could not connect to Unity")
@@ -391,13 +415,13 @@ class UnityConnection:
                         self.sock.sendall(payload)
                     else:
                         self.sock.sendall(payload)
+                    sent = True
                     logger.info("[TIMING-STDIO] sendall took %.3fs command=%s", time.time() - t_send_start, command_type)
 
-                    # Cap the receive timeout to the remaining command budget (and use a
-                    # short timeout during retry bursts) so a wedged socket can't block
-                    # past the deadline.
+                    # Cap the receive timeout to the remaining command budget so a wedged
+                    # socket can't block past the deadline.
                     restore_timeout = None
-                    recv_timeout = 1.0 if attempt > 0 else self.sock.gettimeout()
+                    recv_timeout = self.sock.gettimeout()
                     if deadline is not None:
                         recv_timeout = self._cap_to_deadline(
                             recv_timeout or config.connection_timeout, deadline)
@@ -406,6 +430,9 @@ class UnityConnection:
                         self.sock.settimeout(recv_timeout)
                     try:
                         t_recv_start = time.time()
+                        process_id = (read_status_file(target_hash) or {}).get('process_id') if command_type != 'ping' else None
+                        if isinstance(process_id, int):
+                            self._wait_for_answer(self.sock, command_type, process_id, recv_timeout)
                         response_data = self.receive_full_response(self.sock)
                         logger.info("[TIMING-STDIO] receive took %.3fs command=%s len=%d", time.time() - t_recv_start, command_type, len(response_data))
                         with contextlib.suppress(Exception):
@@ -416,6 +443,7 @@ class UnityConnection:
                             self.sock.settimeout(restore_timeout)
 
                 # Parse
+                answered = command_type != 'ping'
                 if command_type == 'ping':
                     resp = json.loads(response_data.decode('utf-8'))
                     if resp.get('status') == 'success' and resp.get('result', {}).get('message') == 'pong':
@@ -429,6 +457,9 @@ class UnityConnection:
                     raise Exception(err)
                 return resp.get('result', {})
             except Exception as e:
+                if answered:
+                    # Unity ran the command and said it failed: sending it again would run it again.
+                    raise
                 logger.warning(
                     f"Unity communication attempt {attempt+1} failed: {e}")
                 try:
@@ -437,34 +468,24 @@ class UnityConnection:
                 finally:
                     self.sock = None
 
+                if isinstance(e, EditorDialogOpen):
+                    raise
+                if sent and isinstance(e, TimeoutError) and (deadline is None or time.monotonic() < deadline):
+                    raise TimeoutError(
+                        f"Unity received '{command_type}' but has not answered; it may still be running it. "
+                        "Look at the editor's state before sending it again.") from e
+
                 # Re-discover the port for this specific instance
                 try:
                     stdio_port_registry.get_instances(force_refresh=True)
-                    new_port: int | None = None
-                    if self.instance_id:
-                        # Try to rediscover the specific instance via shared registry
-                        refreshed_instance = stdio_port_registry.get_instance(
-                            self.instance_id)
-                        if refreshed_instance and isinstance(refreshed_instance.port, int):
-                            new_port = refreshed_instance.port
-                            logger.debug(
-                                f"Rediscovered instance {self.instance_id} on port {new_port}")
-                        else:
-                            logger.warning(
-                                f"Instance {self.instance_id} not found during reconnection; falling back to port scan",
-                            )
-
-                    # Fallback to registry default if instance-specific discovery failed
-                    if new_port is None:
-                        new_port = stdio_port_registry.get_port(
-                            self.instance_id)
-                        logger.info(
-                            f"Using Unity port from stdio_port_registry: {new_port}")
-
+                    new_port = stdio_port_registry.get_port(self.instance_id)
+                    gone = None
                     if new_port != self.port:
                         logger.info(
                             f"Unity port changed {self.port} -> {new_port}")
                     self.port = new_port
+                except EditorGoneError as missing:
+                    gone = missing
                 except Exception as de:
                     logger.debug(f"Port discovery failed: {de}")
 
@@ -509,6 +530,8 @@ class UnityConnection:
 
 class UnityConnectionPool:
     """Manages connections to multiple Unity Editor instances"""
+
+    CONNECT_WAIT_S = 15.0
 
     def __init__(self):
         self._connections: dict[str, UnityConnection] = {}
@@ -555,6 +578,10 @@ class UnityConnectionPool:
         logger.info(
             f"Found {len(instances)} Unity instances: {[inst.id for inst in instances]}")
         return instances
+
+    def known_instance(self, instance_id: str) -> UnityInstanceInfo | None:
+        """The last scan's record of an instance, without scanning again."""
+        return self._known_instances.get(instance_id)
 
     def _resolve_instance_id(self, instance_identifier: str | None, instances: list[UnityInstanceInfo]) -> UnityInstanceInfo:
         """
@@ -692,27 +719,39 @@ class UnityConnectionPool:
 
         # Return existing connection or create new one
         with self._pool_lock:
-            if target.id not in self._connections:
+            conn = self._connections.get(target.id)
+            if conn is None:
                 logger.info(
                     f"Creating new connection to Unity instance: {target.id} (port {target.port})")
                 conn = UnityConnection(port=target.port, instance_id=target.id)
-                if not conn.connect():
-                    raise ConnectionError(
-                        f"Failed to connect to Unity instance '{target.id}' on port {target.port}. "
-                        f"Ensure the Unity Editor is running."
-                    )
-                self._connections[target.id] = conn
             else:
                 # Update existing connection with instance_id and port if changed
-                conn = self._connections[target.id]
                 conn.instance_id = target.id
                 if conn.port != target.port:
                     logger.info(
                         f"Updating cached port for {target.id}: {conn.port} -> {target.port}")
                     conn.port = target.port
                 logger.debug(f"Reusing existing connection to: {target.id}")
+                return conn
 
-            return self._connections[target.id]
+        # Outside the lock: waiting for one editor does not hold up the calls to another.
+        if target.status != "reloading":  # send_command knows how to wait for a reload
+            self._wait_for_connection(conn, target)
+        with self._pool_lock:
+            return self._connections.setdefault(target.id, conn)
+
+    def _wait_for_connection(self, conn: UnityConnection, target: UnityInstanceInfo) -> None:
+        """The editor is listed, so it runs: just after a reload, or busy, it takes a moment to greet a connection."""
+        limit = time.monotonic() + self.CONNECT_WAIT_S
+        while not conn.connect():
+            if time.monotonic() >= limit:
+                raise ConnectionError(
+                    f"Unity instance '{target.id}' does not answer on port {conn.port}. It is closed, busy, "
+                    "or a dialog in the editor waits for an answer.")
+            time.sleep(0.25)
+            refreshed = next((i for i in self.discover_all_instances(force_refresh=True) if i.id == target.id), None)
+            if refreshed is not None:
+                conn.port = refreshed.port
 
     def disconnect_all(self):
         """Disconnect all active connections"""

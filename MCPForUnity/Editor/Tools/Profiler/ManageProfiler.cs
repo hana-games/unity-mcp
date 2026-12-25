@@ -43,21 +43,47 @@ namespace MCPForUnity.Editor.Tools.Profiler
                     case "get_object_memory":
                         return ObjectMemoryOps.GetObjectMemory(@params);
 
+                    // Frames as data
+                    case "analyze_frames":
+                        return await Frames.FrameAnalysisOps.AnalyzeAsync(@params);
+                    case "get_frame":
+                        return Frames.FrameAnalysisOps.GetFrame(@params);
+                    case "capture_save":
+                        return Frames.CaptureOps.Save(@params);
+                    case "capture_load":
+                        return Frames.CaptureOps.Load(@params);
+                    case "capture_list":
+                        return Frames.CaptureOps.List(@params);
+                    case "capture_compare":
+                        return Frames.CaptureOps.Compare(@params);
+                    case "open_standalone_profiler":
+                        return Frames.CaptureOps.OpenStandalone(@params);
+
                     // Memory Snapshot
                     case "memory_take_snapshot":
                         return await MemorySnapshotOps.TakeSnapshotAsync(@params);
                     case "memory_list_snapshots":
                         return MemorySnapshotOps.ListSnapshots(@params);
                     case "memory_compare_snapshots":
-                        return MemorySnapshotOps.CompareSnapshots(@params);
+                        return await Memory.MemoryAnalysisOps.CompareAsync(@params);
+                    case "memory_analyze":
+                        return await Memory.MemoryAnalysisOps.AnalyzeAsync(@params);
+                    case "memory_objects":
+                        return await Memory.MemoryAnalysisOps.ObjectsAsync(@params);
+                    case "memory_holders":
+                        return await Memory.MemoryAnalysisOps.HoldersAsync(@params);
 
                     // Frame Debugger
                     case "frame_debugger_enable":
-                        return FrameDebuggerOps.Enable(@params);
+                        return await FrameDebuggerOps.EnableAsync(@params);
                     case "frame_debugger_disable":
                         return FrameDebuggerOps.Disable(@params);
                     case "frame_debugger_get_events":
-                        return FrameDebuggerOps.GetEvents(@params);
+                        return await FrameDebuggerOps.GetEventsAsync(@params);
+                    case "frame_debugger_analyze":
+                        return await FrameDebuggerOps.AnalyzeAsync(@params);
+                    case "frame_debugger_get_event":
+                        return await FrameDebuggerOps.GetEventAsync(@params);
 
                     // Utility
                     case "ping":
@@ -72,8 +98,9 @@ namespace MCPForUnity.Editor.Tools.Profiler
                             $"Unknown action: '{action}'. Valid actions: "
                             + "profiler_start, profiler_stop, profiler_status, profiler_set_areas, "
                             + "record_frames, get_frame_timing, get_counters, get_object_memory, "
-                            + "memory_take_snapshot, memory_list_snapshots, memory_compare_snapshots, "
-                            + "frame_debugger_enable, frame_debugger_disable, frame_debugger_get_events, "
+                            + "analyze_frames, get_frame, capture_save, capture_load, capture_list, capture_compare, open_standalone_profiler, "
+                            + "memory_take_snapshot, memory_list_snapshots, memory_analyze, memory_objects, memory_holders, memory_compare_snapshots, "
+                            + "frame_debugger_enable, frame_debugger_disable, frame_debugger_analyze, frame_debugger_get_events, frame_debugger_get_event, "
                             + "ping.");
                 }
             }

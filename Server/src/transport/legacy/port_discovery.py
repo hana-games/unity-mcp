@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 import socket
 import struct
+import time
 
 from models.models import UnityInstanceInfo
 
@@ -30,6 +31,8 @@ class PortDiscovery:
     REGISTRY_FILE = "unity-mcp-port.json"  # legacy single-project file
     DEFAULT_PORT = 6400
     CONNECT_TIMEOUT = 0.3  # seconds, keep this snappy during discovery
+    RELOAD_GRACE = 180  # seconds a reload may take on a loaded computer before the editor counts as gone
+    BUSY_GRACE = 600  # seconds an editor that still holds its port may leave its status unwritten
 
     @staticmethod
     def get_registry_path() -> Path:
@@ -61,9 +64,10 @@ class PortDiscovery:
         return hashed
 
     @staticmethod
-    def _try_probe_unity_mcp(port: int) -> bool:
+    def _try_probe_unity_mcp(port: int) -> bool | None:
         """Quickly check if a MCP for Unity listener is on this port.
         Uses Unity's framed protocol: receives handshake, sends framed ping, expects framed pong.
+        None when something took the connection but was too busy to answer in time.
         """
         try:
             with socket.create_connection(("127.0.0.1", port), PortDiscovery.CONNECT_TIMEOUT) as s:
@@ -106,12 +110,27 @@ class PortDiscovery:
                     if response is None:
                         return False
                     return b'"message":"pong"' in response
+                except socket.timeout:
+                    logger.debug(f"Port {port} is taken but silent")
+                    return None
                 except Exception as e:
                     logger.debug(f"Port probe failed for {port}: {e}")
                     return False
         except Exception as e:
             logger.debug(f"Connection failed for port {port}: {e}")
-            return False
+            return None if isinstance(e, TimeoutError) and PortDiscovery._is_held(port) else False
+
+    @staticmethod
+    def _is_held(port: int) -> bool:
+        """Whether a program holds the port. Windows takes seconds to refuse a free one, so a timeout alone tells nothing."""
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            try:
+                s.bind(("127.0.0.1", port))
+                return False
+            except OSError:
+                return True
 
     @staticmethod
     def _read_latest_status() -> dict | None:
@@ -125,10 +144,32 @@ class PortDiscovery:
             )
             if not status_files:
                 return None
-            with status_files[0].open('r') as f:
-                return json.load(f)
+            return PortDiscovery.read_status(status_files[0])
         except Exception:
             return None
+
+    @staticmethod
+    def read_status(path: Path) -> dict:
+        """An editor's status file. The editor rewrites it twice a second: read in that instant it is empty, or held."""
+        for _ in range(4):
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, PermissionError):
+                time.sleep(0.05)
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def project_on(port: int) -> str | None:
+        """The hash of the project whose editor wrote last that this port is its own; a port freed by one is taken by the next."""
+        claims = []
+        for path in PortDiscovery.get_registry_dir().glob("unity-mcp-status-*.json"):
+            try:
+                status = PortDiscovery.read_status(path)
+                if status.get("unity_port") == port:
+                    claims.append((str(status.get("last_heartbeat") or ""), path.stat().st_mtime, path.stem.rpartition("-")[2]))
+            except (OSError, ValueError, AttributeError):
+                continue
+        return max(claims)[2] if claims else None
 
     @staticmethod
     def discover_unity_port() -> int:
@@ -243,8 +284,7 @@ class PortDiscovery:
                 file_mtime = datetime.fromtimestamp(
                     status_path.stat().st_mtime)
 
-                with status_path.open('r') as f:
-                    data = json.load(f)
+                data = PortDiscovery.read_status(status_path)
 
                 # Extract hash from filename: unity-mcp-status-{hash}.json
                 filename = os.path.basename(status_file_path)
@@ -282,8 +322,10 @@ class PortDiscovery:
 
                     age_s = (now - freshness).total_seconds()
 
-                    if is_reloading and age_s < 60:
+                    if is_reloading and age_s < PortDiscovery.RELOAD_GRACE:
                         pass  # keep it, status="reloading"
+                    elif is_alive is None and age_s < PortDiscovery.BUSY_GRACE:
+                        pass  # it accepts the connection: a busy editor, not a missing one
                     else:
                         logger.debug(
                             f"Instance {project_name}@{hash_value} has heartbeat but port {port} not responding")

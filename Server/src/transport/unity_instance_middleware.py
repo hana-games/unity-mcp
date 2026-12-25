@@ -8,11 +8,14 @@ from threading import RLock
 import logging
 import time
 
+from fastmcp.server.dependencies import get_http_headers
 from fastmcp.server.middleware import Middleware, MiddlewareContext
+from pydantic import AnyUrl
 
 from core.config import config
 from services.registry import get_registered_tools
-from transport.plugin_hub import PluginHub
+from transport import target
+from transport.plugin_hub import NoUnitySessionError, PluginHub
 
 logger = logging.getLogger("mcp-for-unity-server")
 # Separate logger that propagates to root -> stderr so diagnostics show in console
@@ -22,7 +25,6 @@ _diag = logging.getLogger("transport.unity_instance_middleware")
 # with it to set or clear the active unity instance.
 _unity_instance_middleware = None
 _middleware_lock = RLock()
-
 
 def get_unity_instance_middleware() -> 'UnityInstanceMiddleware':
     """Get the global Unity instance middleware."""
@@ -57,6 +59,11 @@ class UnityInstanceMiddleware(Middleware):
 
     # Key used in FastMCP's session-scoped state store for the active instance.
     _ACTIVE_INSTANCE_STATE_KEY = "mcpforunity.active_instance"
+    # The project named by the client's own configuration, once found among the open editors.
+    _BOUND_INSTANCE_STATE_KEY = "mcpforunity.bound_instance"
+
+    # Its own parameter names the project.
+    _NO_PROJECT_TOOLS = frozenset({"set_active_instance"})
 
     def __init__(self):
         super().__init__()
@@ -94,9 +101,37 @@ class UnityInstanceMiddleware(Middleware):
         """
         await ctx.set_state(self._ACTIVE_INSTANCE_STATE_KEY, None)
 
-    async def _discover_instances(self, ctx) -> list:
+    async def get_bound_instance(self, ctx) -> str | None:
+        """The editor of the project this client's configuration names, or None when it names none.
+
+        A client that sends the ``X-Unity-Project`` header, or a server started for one project, works on that
+        project only, whatever other agents do. Raises ValueError when it is not open, or when two open ones match.
+        """
+        header = get_http_headers().get(target.PROJECT_HEADER.lower(), "").strip()
+        wanted = header or config.unity_project
+        if not wanted:
+            return None
+        instances = await self._discover_instances(ctx, fresh=False)
+        found = [i.id for i in target.matching(wanted, instances)]
+        if len(found) != 1:
+            instances = await self._discover_instances(ctx)
+            found = [i.id for i in target.matching(wanted, instances)]
+        if len(found) == 1:
+            await ctx.set_state(self._BOUND_INSTANCE_STATE_KEY, found[0])
+            return found[0]
+        remembered = await ctx.get_state(self._BOUND_INSTANCE_STATE_KEY)
+        if not found and remembered:
+            return remembered  # reloading: the call waits for this editor, never for another
+        editors = "; ".join(target.describe(i.name, i.hash, getattr(i, "path", None)) for i in instances) or "none"
+        problem = "matches several open editors" if found else "is not open in Unity"
+        raise ValueError(
+            f"This client works on the project '{wanted}' ({target.PROJECT_HEADER if header else target.PROJECT_VARIABLE}), which {problem}. Open editors: {editors}.")
+
+    async def _discover_instances(self, ctx, fresh: bool = True) -> list:
         """
         Return running Unity instances across both HTTP (PluginHub) and stdio transports.
+
+        Over stdio each editor is asked, and a busy one is slow to answer: fresh=False takes the last list, a few seconds old at most.
 
         Returns a list of objects with .id (Name@hash) and .hash attributes.
         """
@@ -120,6 +155,7 @@ class UnityInstanceMiddleware(Middleware):
                             id=f"{project}@{hash_value}",
                             hash=hash_value,
                             name=project,
+                            path=getattr(session_info, "path", None),
                         ))
             except Exception as exc:
                 if isinstance(exc, (SystemExit, KeyboardInterrupt)):
@@ -130,7 +166,7 @@ class UnityInstanceMiddleware(Middleware):
             try:
                 from transport.legacy.unity_connection import get_unity_connection_pool
                 pool = get_unity_connection_pool()
-                results = pool.discover_all_instances(force_refresh=True)
+                results = pool.discover_all_instances(force_refresh=fresh)
             except Exception as exc:
                 if isinstance(exc, (SystemExit, KeyboardInterrupt)):
                     raise
@@ -146,13 +182,20 @@ class UnityInstanceMiddleware(Middleware):
           - Bare port number like "6401" (stdio only) -> resolved Name@hash
           - "Name@hash" exact match
           - Hash prefix (unique prefix match against running instances)
+          - Product name, or a folder around or inside the project
 
         Raises ValueError with a user-friendly message on failure.
         """
         value = value.strip()
         if not value:
             raise ValueError("unity_instance value must not be empty.")
+        try:
+            return self._pick_instance(value, await self._discover_instances(ctx, fresh=False))
+        except ValueError:
+            return self._pick_instance(value, await self._discover_instances(ctx))
 
+    @staticmethod
+    def _pick_instance(value: str, instances: list) -> str:
         transport = (config.transport_mode or "stdio").lower()
 
         # Port number (stdio only) — resolve to Name@hash via status file lookup
@@ -163,10 +206,11 @@ class UnityInstanceMiddleware(Middleware):
                     "Use Name@hash or a hash prefix. Read mcpforunity://instances for available instances."
                 )
             port_int = int(value)
-            instances = await self._discover_instances(ctx)
             for inst in instances:
                 if getattr(inst, "port", None) == port_int:
                     return inst.id
+            if named := target.pick(value, instances):
+                return named.id
             available = ", ".join(
                 f"{getattr(i, 'id', '?')} (port {getattr(i, 'port', '?')})"
                 for i in instances
@@ -175,7 +219,6 @@ class UnityInstanceMiddleware(Middleware):
                 f"No Unity instance found on port {value}. Available: {available}."
             )
 
-        instances = await self._discover_instances(ctx)
         ids = {
             getattr(inst, "id", None): inst
             for inst in instances
@@ -184,12 +227,12 @@ class UnityInstanceMiddleware(Middleware):
 
         # Exact Name@hash match
         if "@" in value:
-            if value in ids:
-                return value
+            if value in ids or (transport == "http" and value in PluginHub.recently_disconnected_instances()):
+                return value  # one that restarts is waited for by the command itself
             available = ", ".join(ids) or "none"
             raise ValueError(
-                f"Instance '{value}' not found. Available: {available}. "
-                "Read mcpforunity://instances for current sessions."
+                f"Instance '{value}' not found: it is closed or restarting, and the call went to no other editor. "
+                f"Available: {available}. Read mcpforunity://instances for current sessions."
             )
 
         # Hash prefix match
@@ -206,6 +249,8 @@ class UnityInstanceMiddleware(Middleware):
                 f"Hash prefix '{value}' is ambiguous ({ambiguous}). "
                 "Provide the full Name@hash from mcpforunity://instances."
             )
+        if named := target.pick(value, instances):
+            return named.id
         available = ", ".join(ids) or "none"
         raise ValueError(
             f"No running Unity instance matches '{value}'. Available: {available}. "
@@ -216,9 +261,11 @@ class UnityInstanceMiddleware(Middleware):
         """
         Auto-select the sole Unity instance when no active instance is set.
 
-        Note: This method both *discovers* and *persists* the selection via
-        `set_active_instance` as a side-effect, since callers expect the selection
-        to stick for subsequent tool/resource calls in the same session.
+        The selection applies to the current call only and is deliberately NOT
+        persisted as the session pin: a transient sole-survivor guess (e.g. while
+        another editor's bridge restarts) must never stick and silently reroute
+        later calls (#1023 family). Re-discovery on subsequent calls is cheap.
+        It also declines to guess while another bridge disconnected recently.
         """
         try:
             transport = (config.transport_mode or "stdio").lower()
@@ -238,9 +285,17 @@ class UnityInstanceMiddleware(Middleware):
                             ids.append(f"{project}@{hash_value}")
                     if len(ids) == 1:
                         chosen = ids[0]
-                        await self.set_active_instance(ctx, chosen)
+                        disconnected = PluginHub.recently_disconnected_instances(chosen.rpartition("@")[2])
+                        if disconnected:
+                            logger.info(
+                                "Not auto-selecting sole Unity instance %s: recently "
+                                "disconnected instance(s) %s may be restarting. "
+                                "Pass unity_instance or call set_active_instance.",
+                                chosen, ", ".join(disconnected),
+                            )
+                            return None
                         logger.info(
-                            "Auto-selected sole Unity instance via PluginHub: %s",
+                            "Auto-selected sole Unity instance via PluginHub (this call only): %s",
                             chosen,
                         )
                         return chosen
@@ -272,22 +327,9 @@ class UnityInstanceMiddleware(Middleware):
 
                     pool = get_unity_connection_pool()
                     instances = pool.discover_all_instances(force_refresh=True)
-                    ids = [getattr(inst, "id", None) for inst in instances]
-                    ids = [inst_id for inst_id in ids if inst_id]
-                    if len(ids) == 1:
-                        chosen = ids[0]
-                        await self.set_active_instance(ctx, chosen)
-                        logger.info(
-                            "Auto-selected sole Unity instance via stdio discovery: %s",
-                            chosen,
-                        )
-                        return chosen
-                    if len(ids) > 1:
-                        logger.info(
-                            "Multiple Unity instances found (%d). Pass unity_instance on any tool call "
-                            "or call set_active_instance to choose one. Available: %s",
-                            len(ids), ", ".join(ids),
-                        )
+                    # The pool honors --default-instance even when the only
+                    # connected editor is a different project.
+                    return pool._resolve_instance_id(None, instances).id
                 except (ConnectionError, ValueError, KeyError, TimeoutError, AttributeError) as exc:
                     logger.debug(
                         "Stdio auto-select probe failed (%s)",
@@ -321,8 +363,8 @@ class UnityInstanceMiddleware(Middleware):
         from transport.unity_transport import _resolve_user_id_from_request
         return await _resolve_user_id_from_request()
 
-    async def _inject_unity_instance(self, context: MiddlewareContext) -> None:
-        """Inject active Unity instance and user_id into context if available."""
+    async def _inject_unity_instance(self, context: MiddlewareContext, wanted: str | None = None) -> None:
+        """Inject active Unity instance and user_id into context if available; wanted is the project a resource address names."""
         ctx = context.fastmcp_context
 
         # Resolve user_id from the HTTP request's API key header
@@ -340,26 +382,30 @@ class UnityInstanceMiddleware(Middleware):
         # We pop the key here so Pydantic's type_adapter.validate_python() never sees it.
         active_instance: str | None = None
         msg_args = getattr(getattr(context, "message", None), "arguments", None)
-        if isinstance(msg_args, dict) and "unity_instance" in msg_args:
-            raw = msg_args.pop("unity_instance")
-            if raw is not None:
-                raw_str = str(raw).strip()
-                if raw_str:
-                    # Raises ValueError with a user-friendly message on invalid input.
-                    active_instance = await self._resolve_instance_value(raw_str, ctx)
-                    logger.debug("Per-call unity_instance resolved to: %s", active_instance)
+        if isinstance(msg_args, dict) and target.CALL_PARAMETER in msg_args:
+            wanted = msg_args.pop(target.CALL_PARAMETER)
+        if wanted is not None and str(wanted).strip():
+            # Raises ValueError with a user-friendly message on invalid input.
+            active_instance = await self._resolve_instance_value(str(wanted), ctx)
+            logger.debug("Per-call unity_instance resolved to: %s", active_instance)
 
+        bound = await self.get_bound_instance(ctx)
+        if bound:
+            if active_instance and active_instance != bound:
+                raise ValueError(
+                    f"This client works on {bound} only, by its configuration; the call asked for {active_instance}.")
+            active_instance = bound
         if not active_instance:
             active_instance = await self.get_active_instance(ctx)
         if not active_instance:
             active_instance = await self._maybe_autoselect_instance(ctx)
+        session_id = None
         if active_instance:
             # If using HTTP transport (PluginHub configured), validate session
             # But for stdio transport (no PluginHub needed or maybe partially configured),
             # we should be careful not to clear instance just because PluginHub can't resolve it.
             # The 'active_instance' (Name@hash) might be valid for stdio even if PluginHub fails.
 
-            session_id: str | None = None
             # Only validate via PluginHub if we are actually using HTTP transport.
             # For stdio transport, skip PluginHub entirely - we only need the instance ID.
             from transport.unity_transport import _is_http_transport
@@ -369,7 +415,12 @@ class UnityInstanceMiddleware(Middleware):
                     # We only need session_id for HTTP transport routing.
                     # For stdio, we just need the instance ID.
                     # Pass user_id for remote-hosted mode session isolation
-                    session_id = await PluginHub._resolve_session_id(active_instance, user_id=user_id)
+                    # No waiting here: the command itself waits for an editor that reloads, and
+                    # listing the tools does not need one.
+                    session_id = await PluginHub._resolve_session_id(
+                        active_instance, user_id=user_id, retry_on_reload=False)
+                except NoUnitySessionError:
+                    logger.debug("No session for %s now; the command will wait for it", active_instance)
                 except (ConnectionError, ValueError, KeyError, TimeoutError) as exc:
                     # If resolution fails, it means the Unity instance is not reachable via HTTP/WS.
                     # If we are in stdio mode, this might still be fine if the user is just setting state?
@@ -393,18 +444,28 @@ class UnityInstanceMiddleware(Middleware):
                         exc_info=True
                     )
 
-            await ctx.set_state("unity_instance", active_instance)
-            if session_id is not None:
-                await ctx.set_state("unity_session_id", session_id)
+        # Only set_active_instance writes the session pin. Shadow both routing
+        # values for this request, including when selection was declined.
+        await ctx.set_state("unity_session_id", session_id, serializable=False)
+        await ctx.set_state("unity_instance", active_instance, serializable=False)
 
     async def on_call_tool(self, context: MiddlewareContext, call_next):
-        """Inject active Unity instance into tool context if available."""
+        """Inject active Unity instance into tool context if available, and name the project that answered."""
         await self._inject_unity_instance(context)
-        return await call_next(context)
+        reached = target.collect()
+        return target.name_project(await call_next(context), reached)
 
     async def on_read_resource(self, context: MiddlewareContext, call_next):
         """Inject active Unity instance into resource context if available."""
-        await self._inject_unity_instance(context)
+        uri, wanted = target.from_uri(str(getattr(context.message, "uri", "")))
+        if wanted is not None:
+            context = context.copy(message=context.message.model_copy(update={"uri": AnyUrl(uri)}))
+        try:
+            await self._inject_unity_instance(context, wanted)
+        except ValueError:
+            # The list of open editors is how a refused target is put right.
+            if not str(getattr(context.message, "uri", "")).startswith("mcpforunity://instances"):
+                raise
         return await call_next(context)
 
     async def on_list_tools(self, context: MiddlewareContext, call_next):
@@ -420,7 +481,7 @@ class UnityInstanceMiddleware(Middleware):
                 type(exc).__name__, exc,
             )
 
-        tools = await call_next(context)
+        tools = [t if t.name in self._NO_PROJECT_TOOLS else target.declare(t) for t in await call_next(context)]
 
         tool_names_from_fastmcp = sorted(getattr(t, "name", "?") for t in tools)
         _diag.debug(

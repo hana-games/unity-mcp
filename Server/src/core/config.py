@@ -38,6 +38,9 @@ class ServerConfig:
     # Transport settings
     transport_mode: str = "stdio"
 
+    # The one project this server works on (Name@hash, hash prefix, or the end of its path); empty = any
+    unity_project: str = field(default_factory=lambda: os.environ.get("UNITY_MCP_PROJECT", "").strip())
+
     # HTTP transport behaviour
     http_remote_hosted: bool = False
 

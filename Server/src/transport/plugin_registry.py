@@ -26,6 +26,7 @@ class PluginSession:
     # Full path to project root (for focus nudging)
     project_path: str | None = None
     user_id: str | None = None  # Associated user id (None for local mode)
+    process_id: int | None = None  # The editor's process, when it runs on this computer
 
 
 class PluginRegistry:

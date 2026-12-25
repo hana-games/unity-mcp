@@ -1,7 +1,7 @@
 ---
 title: refresh_unity
 sidebar_label: refresh_unity
-description: "Request a Unity asset database refresh and optionally a script compilation."
+description: "Import what changed on disk and, with compile='request', compile the scripts that changed."
 ---
 
 # `refresh_unity`
@@ -12,13 +12,13 @@ description: "Request a Unity asset database refresh and optionally a script com
 
 ## Description
 
-Request a Unity asset database refresh and optionally a script compilation. Can optionally wait for readiness.
+Import what changed on disk and, with compile="request", compile the scripts that changed. Reloads the editor only when a script did change, or with mode="force". Call it once after a whole change, not after each file.
 
 ## Parameters
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
-| `mode` | `Literal['if_dirty', 'force']` | — | Refresh mode |
+| `mode` | `Literal['if_dirty', 'force']` | — | if_dirty: only what changed. force: compiles and reloads the editor even when nothing did |
 | `scope` | `Literal['assets', 'scripts', 'all']` | — | Refresh scope |
 | `compile` | `Literal['none', 'request']` | — | Whether to request compilation |
 | `wait_for_ready` | `bool` | — | If true, wait until mcpforunity://editor/state reports data.advice.ready_for_tools true |

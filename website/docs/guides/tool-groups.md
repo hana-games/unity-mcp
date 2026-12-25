@@ -16,12 +16,12 @@ MCP for Unity ships 50 tools, but exposing all of them to the LLM at once balloo
 |---|---|---|
 | `core` | enabled | Essential scene, script, asset, and editor tools — always on. |
 | `animation` | off | Animator control, AnimationClip creation, 2D sprite-sheet animation. |
-| `ui` | off | UI Toolkit — UXML, USS, UIDocument. |
+| `ui` | off | UI Toolkit — UXML, USS, UIDocument, and its debugger on the live game. |
 | `vfx` | off | VFX Graph, shaders, procedural textures. |
 | `scripting_ext` | off | ScriptableObject management. |
 | `testing` | off | Test runner and async test jobs. |
 | `probuilder` | off | ProBuilder 3D modeling. Requires `com.unity.probuilder` package. |
-| `profiling` | off | Profiler session control, counters, memory snapshots, Frame Debugger. |
+| `profiling` | off | Finding a problem of the running game or of a debug build: Profiler, memory snapshots, Frame Debugger, Project Auditor. See [Debugging a Game](/guides/debugging). |
 | `docs` | off | Unity API reflection and documentation lookup. |
 | `asset_gen` | off | AI asset generation (3D model, image, audio; bring your own key) and the Blender Bridge. |
 

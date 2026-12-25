@@ -27,7 +27,7 @@ namespace MCPForUnity.Editor.Services
         // pidfile+port handshake, so cleanup there would stop another user's server. Mirror the
         // sibling guards (HttpAutoStartHandler, StdioBridgeHost): skip in batch unless opted in.
         internal static bool ShouldRunCleanup() =>
-            ShouldRunCleanup(Application.isBatchMode, Environment.GetEnvironmentVariable("UNITY_MCP_ALLOW_BATCH"));
+            !EditorProcess.IsSecondary && ShouldRunCleanup(Application.isBatchMode, Environment.GetEnvironmentVariable("UNITY_MCP_ALLOW_BATCH"));
 
         internal static bool ShouldRunCleanup(bool isBatchMode, string allowBatchEnv) =>
             !isBatchMode || !string.IsNullOrWhiteSpace(allowBatchEnv);

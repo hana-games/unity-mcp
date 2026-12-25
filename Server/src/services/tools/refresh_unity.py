@@ -166,7 +166,8 @@ async def verify_edit_by_sha(
 
 
 @mcp_for_unity_tool(
-    description="Request a Unity asset database refresh and optionally a script compilation. Can optionally wait for readiness.",
+    description="Import what changed on disk and, with compile=\"request\", compile the scripts that changed. Reloads the editor only when a script "
+                "did change, or with mode=\"force\". Call it once after a whole change, not after each file.",
     annotations=ToolAnnotations(
         title="Refresh Unity",
         destructiveHint=True,
@@ -174,7 +175,7 @@ async def verify_edit_by_sha(
 )
 async def refresh_unity(
     ctx: Context,
-    mode: Annotated[Literal["if_dirty", "force"], "Refresh mode"] = "if_dirty",
+    mode: Annotated[Literal["if_dirty", "force"], "if_dirty: only what changed. force: compiles and reloads the editor even when nothing did"] = "if_dirty",
     scope: Annotated[Literal["assets", "scripts", "all"],
                      "Refresh scope"] = "all",
     compile: Annotated[Literal["none", "request"],
