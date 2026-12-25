@@ -549,7 +549,7 @@ for error in errors["messages"]:
     pass
 
 # 3. After fixing, refresh and check again
-refresh_unity(mode="force", scope="scripts", compile="request", wait_for_ready=True)
+refresh_unity(compile="request", wait_for_ready=True)
 read_console(types=["error"], count=10)
 ```
 
@@ -1883,7 +1883,7 @@ Use `deploy_package` to copy your local MCPForUnity source into the project's in
 manage_editor(action="deploy_package")
 
 # 3. Wait for recompilation to finish
-refresh_unity(mode="force", compile="request", wait_for_ready=True)
+refresh_unity(compile="request", wait_for_ready=True)
 
 # 4. Check for compilation errors
 read_console(types=["error"], count=10, include_stacktrace=True)
@@ -1899,7 +1899,7 @@ run_tests(mode="EditMode")
 manage_editor(action="restore_package")
 
 # Wait for recompilation
-refresh_unity(mode="force", compile="request", wait_for_ready=True)
+refresh_unity(compile="request", wait_for_ready=True)
 ```
 
 ---
@@ -2102,7 +2102,7 @@ errors = read_console(types=["error"], count=20)
 # ... edit scripts ...
 
 # 3. Force refresh
-refresh_unity(mode="force", scope="scripts", compile="request", wait_for_ready=True)
+refresh_unity(compile="request", wait_for_ready=True)
 
 # 4. Verify clean console
 errors = read_console(types=["error"], count=5)

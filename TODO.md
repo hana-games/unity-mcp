@@ -7,6 +7,7 @@ Public-safe: no internal or other project names anywhere in this file (see AGENT
 - [ ] The package's whole EditMode suite in Unity: only the tests of the debugging tools and of the bridge were run there (23).
 - [ ] The package in a real game project, with its own tools added next to ours.
 - [ ] `debug_player` with a phone.
+- [ ] `refresh_unity` in an editor: nothing changed reloads nothing, one changed script reloads once, `force` always does.
 - [ ] Two agents on one stdio connection with two real editors, a package's own tools included (proven with stand-in editors).
 
 ## Debugging a running game - one call answers one question
