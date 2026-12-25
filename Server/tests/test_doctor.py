@@ -133,6 +133,11 @@ def test_an_editor_that_answers_but_does_nothing(computer):
     report = examine()
     assert ids(report) == ["editor-busy"] and report["ok"]
 
+    computer.answers = None  # it holds its port, too busy to answer in time
+    status(computer, project(computer), age=2700, process_id=None)
+    silent = examine()
+    assert ids(silent) == ["editor-busy"] and "held but silent" in silent["problems"][0]["what"]
+
 
 def test_the_port_of_a_closed_editor_taken_by_another(computer):
     computer.answers = True

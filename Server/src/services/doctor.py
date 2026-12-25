@@ -190,12 +190,14 @@ def _read_editor(path: Path) -> Editor:
     answers: bool | None = False
     if isinstance(port, int) and PortDiscovery._is_held(port) and PortDiscovery.project_on(port) == project_hash:
         answers = PortDiscovery._try_probe_unity_mcp(port)
-    if answers or (answers is None and (running or age < PortDiscovery.BUSY_GRACE)):
+    if answers or (answers is None and (running or age < LEFTOVER_S)):
         if age < QUIET_S:
             return Editor("open", name, project, port)
         looked = "No dialog was found. " if running and sys.platform == "win32" else "A dialog may wait for an answer; that cannot be seen from here. "
         return Editor("open", name, project, port, problem(
-            "editor-busy", "warning", f"The editor of {name} is there but has done nothing for {_ago(age)}.",
+            "editor-busy", "warning",
+            f"The editor of {name} is there but has done nothing for {_ago(age)}." if answers else
+            f"The port {port} of the editor of {name} is held but silent, and the editor has written nothing for {_ago(age)}.",
             looked + "It may import, compile, run a long command or be slowed in the background: which one is not known.",
             "Look at its window. When nothing waits for an answer there, let it finish and call doctor again."))
 
