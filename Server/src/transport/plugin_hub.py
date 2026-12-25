@@ -485,6 +485,7 @@ class PluginHub(WebSocketEndpoint):
                     unity_version=session.unity_version,
                     connected_at=session.connected_at.isoformat(),
                     path=session.project_path,
+                    process_id=session.process_id,
                 )
                 for session_id, session in sessions.items()
             }
@@ -643,6 +644,8 @@ class PluginHub(WebSocketEndpoint):
             return
 
         await registry.register_tools_for_session(session_id, payload.tools)
+        session = await registry.get_session(session_id)
+        project_hash = session.project_hash if session else ""
         logger.info(
             f"Registered {len(payload.tools)} tools for session {session_id}")
 
@@ -658,7 +661,7 @@ class PluginHub(WebSocketEndpoint):
             from services.custom_tool_service import CustomToolService
 
             service = CustomToolService.get_instance()
-            service.register_global_tools(payload.tools)
+            service.register_global_tools(payload.tools, project_hash)
         except RuntimeError as exc:
             logger.debug(
                 "Skipping global custom tool registration: CustomToolService not initialized yet (%s)",
@@ -956,8 +959,9 @@ class PluginHub(WebSocketEndpoint):
     def _unavailable_retry_response(reason: str = "no_unity_session", unity_instance: str | None = None) -> dict[str, Any]:
         return MCPResponse(
             success=False,
-            error=f"Unity editor {unity_instance} is closed or restarting; please retry. The command was sent to no other editor."
-            if unity_instance else "Unity session not available; please retry",
+            error=f"Unity editor {unity_instance} is closed or restarting; please retry. The command was sent to no other editor. "
+            "If it lasts, call the doctor tool: it says why."
+            if unity_instance else "Unity session not available; please retry. If it lasts, call the doctor tool: it says why.",
             hint="retry",
             data={"reason": reason, "retry_after_ms": 250},
         ).model_dump()

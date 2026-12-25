@@ -1,5 +1,7 @@
 # Finding a problem in a running game
 
+The editor itself does not answer, or a call fails for no clear reason: `doctor()`. The rest of this page is about the game.
+
 Ask one question first; each of these answers it in one call, and names what to open next. Details are on request, in pages.
 
 | The question | The call |

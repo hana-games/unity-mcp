@@ -451,7 +451,12 @@ class UnityInstanceMiddleware(Middleware):
 
     async def on_call_tool(self, context: MiddlewareContext, call_next):
         """Inject active Unity instance into tool context if available, and name the project that answered."""
-        await self._inject_unity_instance(context)
+        try:
+            await self._inject_unity_instance(context)
+        except ValueError:
+            # It is called because the project does not answer.
+            if getattr(context.message, "name", None) != "doctor":
+                raise
         reached = target.collect()
         return target.name_project(await call_next(context), reached)
 

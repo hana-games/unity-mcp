@@ -64,6 +64,7 @@ class SessionDetails(BaseModel):
     unity_version: str
     connected_at: str
     path: str | None = None
+    process_id: int | None = None
 
 
 class SessionList(BaseModel):

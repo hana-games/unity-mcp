@@ -8,6 +8,12 @@ description: Real-world fixes for the issues people actually hit — macOS dyld 
 
 # Common Setup Problems
 
+## Start here: `doctor`
+
+Ask your assistant to call the `doctor` tool, or run `unity-mcp doctor` in a terminal. It needs no open editor, changes nothing, and tells for each problem what is wrong, why, and what to do next: an editor that closed, crashed, reloads, waits on a dialog or lost its port, a package and a server of two releases, a custom tool that was refused. `--json` prints the same as JSON; the exit code is 0 when all is fine (warnings included), 1 for an error, 2 for a wrong use.
+
+Without an open editor's process to look at (a package before 10.7), it says that the cause is not known. An open dialog is only recognised on Windows.
+
 ## macOS: Claude CLI fails to start (dyld ICU library not loaded)
 
 **Symptoms:**

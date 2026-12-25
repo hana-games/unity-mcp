@@ -278,6 +278,7 @@ def register_commands():
         ("cli.commands.physics", "physics"),
         ("cli.commands.profiler", "profiler"),
         ("cli.commands.debug", "debug"),
+        ("cli.commands.doctor", "doctor"),
     ]
 
     for module_name, command_name in optional_commands:

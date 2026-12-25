@@ -27,6 +27,8 @@ Before applying a template:
 5. Verify results         → read_console, manage_camera(action="screenshot"), resources
 ```
 
+**When a call fails or no editor answers, call `doctor()`.** It needs no editor, and says what is wrong, why, and what to do next: an editor that crashed, reloads, waits on a dialog or lost its port, a package and a server of two releases, a custom tool that was refused.
+
 **If a tool you need is not in your tool list, it is not necessarily missing.** Check these before troubleshooting the connection:
 
 - **Project custom tools** (C# `[McpForUnityTool]`): with project-scoped tools enabled on the server, they are *not* callable by name. List them via `mcpforunity://custom-tools` and run them with `execute_custom_tool(tool_name="...", parameters={...})`. With it disabled, they are registered as ordinary tools and appear in your list.
@@ -141,7 +143,7 @@ read_console(
 # - is_compiling: Wait if true
 # - is_domain_reload_pending: Wait if true  
 # - ready_for_tools: Only proceed if true
-# - blocking_reasons: Why tools might fail
+# - blocking_reasons: Why tools might fail; compilation_failed does not go away by waiting: read_console, then correct
 ```
 
 ## Parameter Type Conventions
@@ -280,6 +282,7 @@ every agent on it included: use it only when you are alone on it.
 
 | Symptom | Cause | Solution |
 |---------|-------|----------|
+| No editor answers, or anything unexplained | See the answer of `doctor()` | Do the `next` of each problem |
 | Tools return "busy" | Compilation in progress | Wait, check `mcpforunity://editor/state` |
 | "stale_file" error | File changed since SHA | Re-fetch SHA with `get_sha`, retry |
 | Connection lost | Domain reload | Wait ~5s, reconnect |

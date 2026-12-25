@@ -57,3 +57,22 @@ async def test_editor_state_v2_is_registered_and_has_contract_fields(monkeypatch
     assert "staleness" in data
 
 
+def test_scripts_that_do_not_compile_block_the_tools_without_a_wait():
+    from services.resources.editor_state import EditorStateData, _enrich_advice_and_staleness, _now_unix_ms
+
+    def advice(**compilation):
+        state = _enrich_advice_and_staleness({
+            "schema_version": "unity-mcp/editor_state@2", "observed_at_unix_ms": _now_unix_ms(), "sequence": 1,
+            "compilation": {"is_compiling": False, **compilation}})
+        told = EditorStateData.model_validate(state)
+        return told.advice, told.compilation.compilation_failed
+
+    failed, field = advice(compilation_failed=True)
+    assert (field, failed.ready_for_tools, failed.blocking_reasons) == (True, False, ["compilation_failed"])
+    assert (failed.recommended_next_action, failed.recommended_retry_after_ms) == ("read_console", 0)
+
+    again, _ = advice(compilation_failed=True, is_compiling=True)
+    assert (again.blocking_reasons, again.recommended_next_action) == (["compiling"], "retry_later")
+
+    older_package, field = advice()
+    assert field is None and older_package.ready_for_tools is True

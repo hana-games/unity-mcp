@@ -40,6 +40,7 @@ uv pip install -e .
 **Status & Connection**
 ```bash
 unity-mcp status                           # Check server + Unity connection
+unity-mcp doctor                           # What is wrong, why, and what to do next
 ```
 
 **Instance Management**

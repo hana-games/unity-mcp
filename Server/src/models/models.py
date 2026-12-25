@@ -29,6 +29,8 @@ class ToolDefinitionModel(BaseModel):
     requires_polling: bool | None = False
     poll_action: str | None = "status"
     max_poll_seconds: int = 0
+    # None when the package is too old to say. Not part of the definition, so never compared nor shown.
+    is_built_in: bool | None = Field(default=None, exclude=True)
     parameters: list[ToolParameterModel] = Field(default_factory=list)
 
 
