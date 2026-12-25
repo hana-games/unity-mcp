@@ -24,6 +24,9 @@
   the downstream Unity checks before tagging. Keep our changes small and generic so they stay mergeable (and
   could go upstream); a hosted workflow upstream adds is deleted in the merge, never run, and so are upstream's tests of
   workflow features this fork does not run (coverage upload, release-notes sync).
+- **No long path in the repository.** `uvx` checks the whole repository out under the user's cache, and Windows refuses a full
+  path over 260 characters: `tools/tests/test_path_lengths.py` holds the limit. Upstream's `TestProjects/AssetStoreUploads`
+  broke it and is left out here: a merge from `beta` keeps it deleted.
 - **Versions stay ahead of upstream's line**: a release here is `v<upstream major.minor + ours>` (10.4.0 follows
   upstream 10.3.x), set in `MCPForUnity/package.json`, `manifest.json`, `Server/pyproject.toml` and `uv.lock`
   together.

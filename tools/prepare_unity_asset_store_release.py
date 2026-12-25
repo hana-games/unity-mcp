@@ -78,7 +78,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--asset-project",
-        default=None,
+        required=True,
         help="Path to the Unity project used for Asset Store uploads.",
     )
     parser.add_argument(
@@ -99,8 +99,7 @@ def main() -> int:
     args = parser.parse_args()
 
     repo_root = Path(args.repo_root).expanduser().resolve()
-    asset_project = Path(args.asset_project).expanduser().resolve(
-    ) if args.asset_project else (repo_root / "TestProjects" / "AssetStoreUploads")
+    asset_project = Path(args.asset_project).expanduser().resolve()
     remote_url = args.remote_url.strip()
     if not remote_url:
         raise RuntimeError("--remote-url must be a non-empty URL")
