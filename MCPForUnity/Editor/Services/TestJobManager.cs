@@ -41,6 +41,9 @@ namespace MCPForUnity.Editor.Services
         public string Error { get; set; }
         public TestRunResult Result { get; set; }
         public long InitTimeoutMs { get; set; }
+        /// <summary>Accepted, but not handed to the Test Runner yet: it is not answering after a domain reload.</summary>
+        public bool Waiting { get; set; }
+        public long? LaunchedUnixMs { get; set; }
     }
 
     /// <summary>
@@ -54,6 +57,8 @@ namespace MCPForUnity.Editor.Services
         private const long StuckThresholdMs = 60_000;
         private const long DefaultInitializationTimeoutMs = 15_000; // 15 seconds default; override per-job via run_tests init_timeout param
         private const long MaxInitializationTimeoutMs = 600_000; // 10 minutes hard cap
+        private const long SettledAfterReloadMs = 15_000; // Until then, the Test Runner may still know no test.
+        private const long MaxWaitForTestRunnerMs = 20_000;
         private const int MaxJobsToKeep = 10;
         private const long MinPersistIntervalMs = 1000; // Throttle persistence to reduce overhead
 
@@ -65,6 +70,7 @@ namespace MCPForUnity.Editor.Services
         private static readonly Dictionary<string, TestJob> Jobs = new();
         private static string _currentJobId;
         private static long _lastPersistUnixMs;
+        private static long _loadedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         static TestJobManager()
         {
@@ -179,6 +185,8 @@ namespace MCPForUnity.Editor.Services
             public List<TestJobFailure> failures_so_far { get; set; }
             public string error { get; set; }
             public long init_timeout_ms { get; set; }
+            public bool waiting { get; set; }
+            public long? launched_unix_ms { get; set; }
         }
 
         private static TestJobStatus ParseStatus(string status)
@@ -242,6 +250,8 @@ namespace MCPForUnity.Editor.Services
                             FailuresSoFar = pj.failures_so_far ?? new List<TestJobFailure>(),
                             Error = pj.error,
                             InitTimeoutMs = pj.init_timeout_ms,
+                            Waiting = pj.waiting,
+                            LaunchedUnixMs = pj.launched_unix_ms,
                             // Intentionally not persisted to avoid ballooning SessionState.
                             Result = null
                         };
@@ -262,7 +272,17 @@ namespace MCPForUnity.Editor.Services
                         {
                             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                             long staleCutoffMs = 5 * 60 * 1000; // 5 minutes
-                            if (now - currentJob.LastUpdateUnixMs > staleCutoffMs)
+                            if (currentJob.Waiting)
+                            {
+                                // The reload took the wait with it, and Unity was never asked to run anything.
+                                currentJob.Status = TestJobStatus.Failed;
+                                currentJob.Waiting = false;
+                                currentJob.Error = "The editor reloaded its scripts before the tests started. Run them again.";
+                                currentJob.FinishedUnixMs = now;
+                                currentJob.LastUpdateUnixMs = now;
+                                _currentJobId = null;
+                            }
+                            else if (now - currentJob.LastUpdateUnixMs > staleCutoffMs)
                             {
                                 McpLog.Warn($"[TestJobManager] Clearing stale job {_currentJobId} (last update {(now - currentJob.LastUpdateUnixMs) / 1000}s ago)");
                                 currentJob.Status = TestJobStatus.Failed;
@@ -315,7 +335,9 @@ namespace MCPForUnity.Editor.Services
                             last_finished_unix_ms = j.LastFinishedUnixMs,
                             failures_so_far = (j.FailuresSoFar ?? new List<TestJobFailure>()).Take(FailureCap).ToList(),
                             error = j.Error,
-                            init_timeout_ms = j.InitTimeoutMs
+                            init_timeout_ms = j.InitTimeoutMs,
+                            waiting = j.Waiting,
+                            launched_unix_ms = j.LaunchedUnixMs
                         })
                         .ToList();
 
@@ -363,7 +385,8 @@ namespace MCPForUnity.Editor.Services
                 FailuresSoFar = new List<TestJobFailure>(),
                 Error = null,
                 Result = null,
-                InitTimeoutMs = initTimeoutMs
+                InitTimeoutMs = initTimeoutMs,
+                Waiting = true
             };
 
             // Single lock scope for check-and-set to avoid TOCTOU race
@@ -379,7 +402,7 @@ namespace MCPForUnity.Editor.Services
             PersistToSessionState(force: true);
 
             // Kick the run (must be called on main thread; our command handlers already run there).
-            Task<TestRunResult> task = MCPServiceLocator.Tests.RunTestsAsync(mode, filterOptions);
+            Task<TestRunResult> task = RunWhenReadyAsync(jobId, mode, filterOptions, MCPServiceLocator.Tests);
 
             void FinalizeJob(Action finalize)
             {
@@ -399,6 +422,40 @@ namespace MCPForUnity.Editor.Services
             }, TaskScheduler.Default);
 
             return jobId;
+        }
+
+        /// <summary>Starts the run once the Test Runner knows its tests. Right after a domain reload it does not: a run
+        /// started then ends with no test at all, or never starts and blocks the next ones.</summary>
+        internal static async Task<TestRunResult> RunWhenReadyAsync(
+            string jobId, TestMode mode, TestFilterOptions filterOptions, ITestRunnerService tests)
+        {
+            long asked = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (asked - _loadedUnixMs < SettledAfterReloadMs)
+            {
+                // A project may have no test in this mode: the wait ends, and the run says so itself.
+                while (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - asked < MaxWaitForTestRunnerMs)
+                {
+                    if (!EditorStateCache.GetActualIsCompiling() && !EditorApplication.isUpdating
+                        && (await tests.GetTestsAsync(mode).ConfigureAwait(true))?.Count > 0)
+                    {
+                        break;
+                    }
+                    await Task.Delay(500).ConfigureAwait(true);
+                }
+            }
+
+            lock (LockObj)
+            {
+                if (_currentJobId != jobId || !Jobs.TryGetValue(jobId, out var job))
+                {
+                    throw new InvalidOperationException("The test job was cleared before its tests started.");
+                }
+                job.Waiting = false;
+                job.LaunchedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                job.LastUpdateUnixMs = job.LaunchedUnixMs.Value;
+            }
+            PersistToSessionState(force: true);
+            return await tests.RunTestsAsync(mode, filterOptions).ConfigureAwait(true);
         }
 
         public static void FinalizeCurrentJobFromRunFinished(TestRunResult resultPayload)
@@ -518,7 +575,7 @@ namespace MCPForUnity.Editor.Services
                         job.FailuresSoFar.Add(new TestJobFailure
                         {
                             FullName = testFullName,
-                            Message = string.IsNullOrWhiteSpace(message) ? "Test failed" : message
+                            Message = string.IsNullOrWhiteSpace(message) ? "Test failed" : TestRunTestResult.Cut(message)
                         });
                     }
                 }
@@ -561,11 +618,11 @@ namespace MCPForUnity.Editor.Services
                 // Check if job is stuck in "running" state without having called OnRunStarted (TotalTests still null).
                 // This happens when tests fail to initialize (e.g., unsaved scene, compilation issues).
                 // After 15 seconds without initialization, auto-fail the job to prevent hanging.
-                if (job.Status == TestJobStatus.Running && job.TotalTests == null)
+                if (job.Status == TestJobStatus.Running && !job.Waiting && job.TotalTests == null)
                 {
                     long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     long initTimeout = job.InitTimeoutMs > 0 ? job.InitTimeoutMs : DefaultInitializationTimeoutMs;
-                    if (!EditorStateCache.GetActualIsCompiling() && !EditorApplication.isUpdating && now - job.StartedUnixMs > initTimeout)
+                    if (!EditorStateCache.GetActualIsCompiling() && !EditorApplication.isUpdating && now - (job.LaunchedUnixMs ?? job.StartedUnixMs) > initTimeout)
                     {
                         McpLog.Warn($"[TestJobManager] Job {jobId} failed to initialize within {initTimeout}ms, auto-failing");
                         job.Status = TestJobStatus.Failed;
