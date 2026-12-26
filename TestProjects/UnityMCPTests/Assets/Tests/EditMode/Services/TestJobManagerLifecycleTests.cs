@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using MCPForUnity.Editor.Services;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -309,6 +310,95 @@ namespace MCPForUnityTests.Editor.Services
             Assert.AreEqual("failed", (string)payload["status"]);
             Assert.AreEqual(1, (int)payload["result"]["summary"]["failed"]);
             Assert.AreEqual(JTokenType.Null, payload["result"]["results"].Type);
+        }
+
+        [Test]
+        public void LongTexts_AreCut_InFailuresAndResults()
+        {
+            string huge = new string('x', 300_000);
+            var job = AddJob();
+            TestJobManager.OnLeafTestFinished("Fixture.Fail", true, huge);
+            job.Status = TestJobStatus.Failed;
+            job.Result = TestRunResult.Create(ResultStub.Suite(new ResultStub("Fixture.Fail", "Failed", huge)), Array.Empty<ITestResultAdaptor>());
+
+            string payload = JObject.FromObject(TestJobManager.ToSerializable(job, false, true)).ToString();
+
+            Assert.Less(payload.Length, 12_000);
+            StringAssert.Contains("more characters", payload);
+        }
+
+        [Test]
+        public void ReloadBeforeTheTestsStarted_FailsTheJobAndLetsTheNextOneStart()
+        {
+            var job = AddJob();
+            job.Waiting = true;
+            InvokeManager("BeforeAssemblyReload");
+            _jobs.Clear();
+            ManagerField("_currentJobId").SetValue(null, null);
+
+            InvokeManager("TryRestoreFromSessionState");
+
+            Assert.AreEqual(TestJobStatus.Failed, _jobs[job.JobId].Status);
+            StringAssert.Contains("Run them again", _jobs[job.JobId].Error);
+            Assert.IsNull(TestJobManager.CurrentJobId);
+        }
+
+        [Test]
+        public void WaitingJob_IsNotFailedByTheInitializationTimeout()
+        {
+            var job = AddJob();
+            job.Waiting = true;
+            job.StartedUnixMs -= 60_000;
+            Assert.AreEqual(TestJobStatus.Running, TestJobManager.GetJob(job.JobId).Status);
+        }
+
+        [UnityTest]
+        public IEnumerator RunAskedRightAfterReload_StartsOnlyOnceTheTestsAreKnown()
+        {
+            object loaded = ManagerField("_loadedUnixMs").GetValue(null);
+            ManagerField("_loadedUnixMs").SetValue(null, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            try
+            {
+                var job = AddJob();
+                job.Waiting = true;
+                var runner = new SlowRunner { EmptyAnswers = 2 };
+
+                var pending = TestJobManager.RunWhenReadyAsync(job.JobId, TestMode.EditMode, null, runner);
+                Assert.IsFalse(runner.Started, "The Test Runner knows no test yet.");
+                double deadline = EditorApplication.timeSinceStartup + 10;
+                while (!pending.IsCompleted && EditorApplication.timeSinceStartup < deadline) yield return null;
+
+                Assert.IsTrue(runner.Started);
+                Assert.AreEqual(3, runner.Asked);
+                Assert.IsFalse(job.Waiting);
+                Assert.IsTrue(job.LaunchedUnixMs.HasValue);
+            }
+            finally
+            {
+                ManagerField("_loadedUnixMs").SetValue(null, loaded);
+            }
+        }
+
+        /// <summary>Answers with no test for a while, as Unity does after a domain reload.</summary>
+        private sealed class SlowRunner : ITestRunnerService
+        {
+            public int EmptyAnswers;
+            public int Asked;
+            public bool Started;
+
+            public Task<IReadOnlyList<Dictionary<string, string>>> GetTestsAsync(TestMode? mode)
+            {
+                IReadOnlyList<Dictionary<string, string>> tests = Asked++ < EmptyAnswers
+                    ? new Dictionary<string, string>[0]
+                    : new[] { new Dictionary<string, string>() };
+                return Task.FromResult(tests);
+            }
+
+            public Task<TestRunResult> RunTestsAsync(TestMode mode, TestFilterOptions filterOptions = null)
+            {
+                Started = true;
+                return Task.FromResult<TestRunResult>(null);
+            }
         }
 
         [Test]

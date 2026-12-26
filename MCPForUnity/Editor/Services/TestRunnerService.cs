@@ -829,6 +829,14 @@ namespace MCPForUnity.Editor.Services
         public string StackTrace { get; }
         public string Output { get; }
 
+        private const int LongestText = 4000;
+
+        /// <summary>One assertion on a large object can write hundreds of KB: the reader gets its start, and is told.</summary>
+        internal static string Cut(string text) =>
+            text == null || text.Length <= LongestText
+                ? text
+                : text.Substring(0, LongestText) + $"\n[cut: {text.Length - LongestText} more characters]";
+
         internal object ToSerializable()
         {
             return new
@@ -837,9 +845,9 @@ namespace MCPForUnity.Editor.Services
                 fullName = FullName,
                 state = State,
                 durationSeconds = DurationSeconds,
-                message = Message,
-                stackTrace = StackTrace,
-                output = Output,
+                message = Cut(Message),
+                stackTrace = Cut(StackTrace),
+                output = Cut(Output),
             };
         }
 
